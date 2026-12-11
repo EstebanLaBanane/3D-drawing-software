@@ -1,0 +1,92 @@
+﻿from collections import deque
+import numpy as np
+from extensions.contracts import AppCommand,CommandKind,UiState
+from extensions.data.drawing_store import DrawingStore
+from .palm_gesture import GestureState
+from .transform.pose import wheel_pose
+from .transform.engine import TransformSession
+
+class Coordinator:
+    def __init__(self,depth_available=False):
+        self.stores={'2D':DrawingStore(2),'3D':DrawingStore(3)}
+        self.mode='2D'; self.filter_mode='EMA'; self.pending=None
+        self.color=(255,255,255); self.session=None; self.queue=deque()
+        self.gestures=GestureState(); self.palms=GestureState()
+        self.depth_available=depth_available; self.camera_available=True
+        self.quit=False; self.suppressed=False; self.diagnostic=''; self.tracking='missing'
+    @property
+    def store(self): return self.stores[self.mode]
+    def submit(self,command): self.queue.append(command)
+    def finish(self):
+        if self.session: self.session.commit(self.store); self.session=None
+        self.store.finish()
+        if self.pending: self.filter_mode=self.pending; self.pending=None
+    def get_ui_state(self):
+        return UiState(self.mode,self.filter_mode,self.pending,self.color,self.session is not None,
+                       self.tracking,len(self.store.records),bool(self.store.history),self.camera_available,self.diagnostic)
+    def arrays(self):
+        if self.session: return self.session.ids,self.session.preview.copy(),self.session.colors.copy()
+        return self.store.arrays()
+    def commands(self):
+        commands=list(self.queue); self.queue.clear(); skip=False
+        priority={CommandKind.QUIT:0,CommandKind.SET_MODE:1,CommandKind.UNDO:2}
+        for cmd in sorted(commands,key=lambda c:priority.get(c.kind,3)):
+            try:
+                kind=CommandKind(cmd.kind); value=cmd.payload
+                if kind==CommandKind.QUIT: self.finish(); self.quit=True; return True
+                if kind==CommandKind.SET_MODE:
+                    if value not in self.stores: raise ValueError('Unknown mode')
+                    if value=='3D' and not self.depth_available: raise ValueError('3D requires an aligned RGB-D source')
+                    self.finish(); self.mode=value; self.gestures=GestureState(); self.palms=GestureState(); skip=True
+                elif kind==CommandKind.UNDO:
+                    self.finish(); self.store.undo(); self.suppressed=True; skip=True
+                elif kind==CommandKind.SET_FILTER_MODE:
+                    if value not in ('EMA','ONE_EURO'): raise ValueError('Unknown filter')
+                    if self.session: self.pending=value
+                    else: self.filter_mode=value
+                elif kind==CommandKind.SET_COLOR:
+                    if len(value)!=3 or any(type(v)!=int or not 0<=v<=255 for v in value): raise ValueError('Invalid RGB')
+                    self.color=tuple(value)
+                elif kind==CommandKind.DELETE_POINTS:
+                    ids=tuple(value)
+                    if any(i not in self.store.records for i in ids): raise ValueError('Unknown point ID')
+                    self.finish(); self.store.delete(ids); self.store.finish(); skip=True
+                self.diagnostic=''
+            except (ValueError,TypeError) as error: self.diagnostic=str(error)
+        return skip
+    def step(self,hands,t,captured=False,skip=False):
+        # hands: side -> (legacy label, open signal, current mode landmarks)
+        skip=self.commands() or skip
+        self.gestures.missing(hands); self.palms.missing(hands)
+        labels={s:self.gestures.update(s,h[0]) for s,h in hands.items()}
+        palms={s:self.palms.update(s,h[1]) for s,h in hands.items()}
+        both=len(hands)==2 and all(palms.get(s) is True for s in ('Left','Right'))
+        right=hands.get('Right'); editing=both or (right is not None and labels.get('Right') in ('Pointing','Erase'))
+        if self.suppressed:
+            if not editing: self.suppressed=False
+            skip=True
+        if self.quit or skip: return
+        self.tracking='valid' if hands else 'missing'
+        if self.session and not both:
+            self.finish(); return
+        if both:
+            try: pose=wheel_pose(hands['Left'][2],hands['Right'][2])
+            except ValueError:
+                self.tracking='invalid'; return
+            if not self.session: self.session=TransformSession(self.store,pose,t,self.filter_mode)
+            else:
+                try: self.session.update(pose,t)
+                except ValueError: self.tracking='invalid'
+            return
+        if right is not None and not captured and labels.get('Right') in ('Pointing','Erase'):
+            p=right[2][8]
+            if np.isfinite(p).all():
+                if labels['Right']=='Pointing': self.store.add(p,self.color)
+                elif self.mode == '3D':
+                    self.diagnostic='3D gesture eraser requires visible-point selection; use DELETE_POINTS IDs'
+                else:
+                    ids,positions,_=self.store.arrays()
+                    radius=20 if self.mode=='2D' else 25
+                    self.store.delete([i for i,x in zip(ids,positions) if np.linalg.norm(x-p)<=radius])
+            return
+        self.store.finish()
