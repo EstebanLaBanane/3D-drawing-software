@@ -2,8 +2,10 @@
 
 class DrawingStore:
     """Stable IDs and unlimited completed-action history, independent per mode."""
-    def __init__(self, dimensions):
+    def __init__(self, dimensions, min_step=0):
         self.dimensions = dimensions
+        self.min_step = min_step
+        self.strokes = []
         self.records = {}
         self.next_id = 0
         self.history = []
@@ -16,7 +18,7 @@ class DrawingStore:
                 np.array([self.records[i][1] for i in ids], dtype=np.uint8).reshape(-1,3))
 
     def finish(self):
-        if self.pending:
+        if self.pending and self.pending[1]:
             self.history.append(self.pending)
         self.pending = None
         self.stroke_samples.clear()
@@ -24,13 +26,33 @@ class DrawingStore:
     def add(self, position, color):
         if self.pending is None or self.pending[0] != 'add':
             self.finish(); self.pending = ('add', [])
-        # Preserve the original pixel-set sampling within a continuous stroke.
+            self.strokes.append(self.pending[1])
+        # Skip subpixel motion using the proposal's minimum-step rule.
+        if self.pending[1] and np.linalg.norm(
+                self.records[self.pending[1][-1]][0] - position) < self.min_step:
+            return
+        # Keep duplicate rejection constant-time within each continuous stroke.
         key = tuple(position)
         if key in self.stroke_samples: return
         self.stroke_samples.add(key)
         i = self.next_id; self.next_id += 1
         self.records[i] = (np.array(position, dtype=float), tuple(color))
         self.pending[1].append(i)
+
+    def stroke_paths(self, ids):
+        """Current array indices, split at deleted IDs to avoid bridging erase gaps."""
+        index = {point_id: i for i, point_id in enumerate(ids)}
+        paths = []
+        for stroke in self.strokes:
+            run = []
+            for point_id in stroke:
+                if point_id in index:
+                    run.append(index[point_id])
+                else:
+                    if run: paths.append(run)
+                    run = []
+            if run: paths.append(run)
+        return paths
 
     def delete(self, ids):
         if self.pending is None or self.pending[0] != 'delete':
@@ -52,6 +74,7 @@ class DrawingStore:
         kind, payload = self.history.pop()
         if kind == 'add':
             for i in payload: self.records.pop(i,None)
+            self.strokes = [stroke for stroke in self.strokes if stroke is not payload]
         elif kind == 'delete':
             self.records.update(payload)
             self.records = dict(sorted(self.records.items()))

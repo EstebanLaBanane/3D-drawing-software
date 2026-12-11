@@ -1,9 +1,23 @@
 ﻿import cv2
 import numpy as np
+from hand_robustness.strokes import chaikin
 
-def drawing_layer(shape,positions,colors,calibration=None,depth=None):
+def drawing_layer(shape,positions,colors,calibration=None,depth=None,strokes=None):
     h,w=shape[:2]; layer=np.zeros((h,w,4),np.uint8)
     if positions.shape[1]==2:
+        if strokes is not None:
+            for indices in strokes:
+                p=positions[indices]
+                if not len(p) or not np.isfinite(p).all(): continue
+                color=tuple(map(int,colors[indices[0]]))+(255,)
+                # Display-only corner cutting: geometry/history remain untouched.
+                path=chaikin(p)
+                path=np.rint(np.clip(path,-1000000,1000000)).astype(np.int32)
+                if len(path)==1:
+                    cv2.circle(layer,tuple(path[0]),3,color,-1)
+                else:
+                    cv2.polylines(layer,[path],False,color,6,cv2.LINE_AA)
+            return layer
         for p,c in zip(positions,colors):
             if np.isfinite(p).all() and -8<=p[0]<w+8 and -8<=p[1]<h+8:
                 cv2.circle(layer,tuple(np.rint(p).astype(int)),3,tuple(map(int,c))+(255,),3)

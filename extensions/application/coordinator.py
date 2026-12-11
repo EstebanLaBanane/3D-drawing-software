@@ -8,7 +8,7 @@ from .transform.engine import TransformSession
 
 class Coordinator:
     def __init__(self,depth_available=False):
-        self.stores={'2D':DrawingStore(2),'3D':DrawingStore(3)}
+        self.stores={'2D':DrawingStore(2,min_step=3),'3D':DrawingStore(3)}
         self.mode='2D'; self.filter_mode='EMA'; self.pending=None
         self.color=(255,255,255); self.session=None; self.queue=deque()
         self.gestures=GestureState(); self.palms=GestureState()
@@ -46,6 +46,7 @@ class Coordinator:
                     else: self.filter_mode=value
                 elif kind==CommandKind.SET_COLOR:
                     if len(value)!=3 or any(type(v)!=int or not 0<=v<=255 for v in value): raise ValueError('Invalid RGB')
+                    self.store.finish()
                     self.color=tuple(value)
                 elif kind==CommandKind.DELETE_POINTS:
                     ids=tuple(value)
@@ -54,16 +55,17 @@ class Coordinator:
                 self.diagnostic=''
             except (ValueError,TypeError) as error: self.diagnostic=str(error)
         return skip
-    def step(self,hands,t,captured=False,skip=False):
+    def step(self,hands,t,captured=False,skip=False,preconfirmed=False,held_right=False):
         # hands: side -> (legacy label, open signal, current mode landmarks)
         skip=self.commands() or skip
         self.gestures.missing(hands); self.palms.missing(hands)
-        labels={s:self.gestures.update(s,h[0]) for s,h in hands.items()}
-        palms={s:self.palms.update(s,h[1]) for s,h in hands.items()}
+        # Robust tracking already debounces gestures; do not add another 10 frames.
+        labels={s:h[0] if preconfirmed else self.gestures.update(s,h[0]) for s,h in hands.items()}
+        palms={s:h[1] if preconfirmed else self.palms.update(s,h[1]) for s,h in hands.items()}
         both=len(hands)==2 and all(palms.get(s) is True for s in ('Left','Right'))
         right=hands.get('Right'); editing=both or (right is not None and labels.get('Right') in ('Pointing','Erase'))
         if self.suppressed:
-            if not editing: self.suppressed=False
+            if not editing and not held_right: self.suppressed=False
             skip=True
         if self.quit or skip: return
         self.tracking='valid' if hands else 'missing'
@@ -89,4 +91,4 @@ class Coordinator:
                     radius=20 if self.mode=='2D' else 25
                     self.store.delete([i for i,x in zip(ids,positions) if np.linalg.norm(x-p)<=radius])
             return
-        self.store.finish()
+        if not held_right: self.store.finish()

@@ -1,5 +1,56 @@
 # Implementation notes
 
+## Current update: hand_robustness integration
+
+The user explicitly authorized changes throughout the codebase to integrate the
+new hand_robustness proposal. This section supersedes earlier baseline-preservation,
+10-frame classification and pixel-set sampling descriptions below.
+
+- detector.py now uses HandTracker with the existing local model and Tasks VIDEO
+  backend. Removed the old outlier deque and ratio-classifier dispatch from the main
+  path. Imports no longer initialize a camera/model; initialization is protected by
+  cleanup. Hand.py and the independent recognizer prototype remain available.
+- Landmark filtering uses the proposal defaults (.7 Hz min cutoff, .02 beta).
+  Stateful angle hysteresis and four-frame confirmation run once per tracked hand;
+  Coordinator consumes already-confirmed observations without a second debounce.
+  The existing EMA/One Euro selection for drawing transformations remains separate.
+- The input remains unmirrored camera-space; mirrored_input=False corrects the
+  MediaPipe handedness convention. The final image is mirrored once as before.
+  Right means the user's anatomical right hand and needs live validation.
+- Held tracks (up to six missed frames) are drawn but never hit-test UI, add points,
+  erase, or update transformations. An unfinished drawing stroke survives a short
+  right-hand dropout; expiry ends it. Loss of either transform hand commits the last
+  valid preview immediately, even while the skeleton is held for display.
+- POINT maps to drawing; PEACE maps to the existing two-finger eraser; OPEN starts
+  two-hand transforms; FIST/PINCH/UNKNOWN are non-editing. Thumb does not affect
+  POINT. The legacy Thumb Up/L labels are no longer used for dispatch.
+- Unlike the proposal's unlimited UNKNOWN hold, eight consecutive UNKNOWN frames
+  now clear the confirmed gesture, preventing indefinite edits on uncertain poses.
+- DrawingStore retains stable IDs and original stroke membership. 2D samples use a
+  minimum 3 px step; Chaikin smoothing affects rendering only. Deleted IDs split
+  paths, so erase gaps and separate strokes are not joined. Undo restores exact
+  stored samples; full 3D projection/depth rendering remains point-based.
+- Package-safe tracker imports support both the application and original standalone
+  scripts. Reject nonfinite detections/timestamps and degenerate classifier input.
+  A frame-size change clears pixel-space tracking through reset_tracking().
+- No new UI controls or text added. Original menu, pointer capture, transform border,
+  depth gauge and z/q shortcuts retained. Shared command/state contract retained.
+
+Validation: 14 unittest cases PASS, including six new integration regressions;
+all supplied synthetic and tracking checks PASS. Synthetic static jitter 1.99 to
+0.70 px; frame-to-frame skeleton wobble 2.78 to 0.42 px; synthetic motion mean error
+7.1 px (max 19.6). These measure the supplied fixtures, not a physical camera.
+Importing detector succeeds without opening capture; compileall and diff checks
+run separately. Webcam/physical Gemini tests NOT RUN. No new dependency required.
+Earlier benchmark figures below are historical and do not measure this integration.
+
+Remaining limits: identity matching is nearest-wrist without motion prediction and
+can swap on crossing hands; handedness votes take time to settle. Real pose thresholds,
+backend camera behavior and full pipeline performance require live validation.
+Hardware-specific Gemini adapter and visible 3D eraser remain pending as documented.
+
+## Historical implementation record
+
 ## Scope and compatibility
 Revision 2 implemented as additive packages; detector.py remains the single capture/detect/display loop. Hand.py, Interactible.py, recognizer.py and model assets are unchanged. Existing untracked specification folder retained. No baseline tests existed as source files; camera-opening modules were not imported during tests.
 
