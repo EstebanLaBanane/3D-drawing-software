@@ -7,7 +7,7 @@ import cv2
 import numpy as np
 
 from Hand import Finger
-from Interactible import Interactible, Menu
+from extensions.presentation.ui.menu import build_menu
 from hand_robustness.tracker import HandTracker
 from hand_robustness.gestures import Gesture
 from extensions.application.coordinator import Coordinator
@@ -56,11 +56,9 @@ def main_loop(rgbd_source=None):
         # Raw geometry stays unmirrored; handedness is corrected by the tracker.
         tracker = HandTracker(mirrored_input=False, backend='tasks',
                               model_path=str(Path(__file__).with_name('hand_landmarker.task')))
-        menu = Menu(interactibles=[
-            Interactible(name='Yellow Rectangle', points=np.array([[10,10],[100,10],[100,75],[10,75]]),
-                         action=print_name, fill_color=(0,255,255), hover_color=(0,130,130)),
-            Interactible(name='Green Rectangle', points=np.array([[10,110],[100,110],[100,185],[10,185]]),
-                         action=print_name, fill_color=(0,255,0), hover_color=(0,130,0))])
+        # [UI] Menu with color/undo/clear buttons. Old: two test rectangles that only printed a name.
+        # Now: buttons send commands to the Coordinator; draw/check calls below are unchanged.
+        menu = build_menu(app)
         last_shape = None
         while True:
             depth = calibration = None
