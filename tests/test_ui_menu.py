@@ -87,6 +87,35 @@ class MenuTest(unittest.TestCase):
         self.assertEqual(len(self.app.store.records), 0)
         self.assertEqual(self.app.diagnostic, '')
 
+    def test_size_buttons_change_the_brush_through_the_core(self):
+        self.hold('Size +', 1.2)
+        bigger = self.app.brush_size + menu_module.SIZE_STEP
+        self.assertEqual(self.commands(), [(CommandKind.SET_BRUSH_SIZE, bigger)])
+        self.app.commands()
+        self.assertEqual(self.app.brush_size, bigger)
+        self.move_away()
+        self.hold('Size -', 1.2)
+        self.app.commands()
+        self.assertEqual(self.app.brush_size, bigger - menu_module.SIZE_STEP)
+
+    def test_size_stays_inside_limits(self):
+        self.app.brush_size = menu_module.MAX_BRUSH_SIZE
+        self.hold('Size +', 1.2)
+        self.assertEqual(self.commands(), [(CommandKind.SET_BRUSH_SIZE, menu_module.MAX_BRUSH_SIZE)])
+        self.app.queue.clear()
+        self.move_away()
+        self.app.brush_size = menu_module.MIN_BRUSH_SIZE
+        self.hold('Size -', 1.2)
+        self.assertEqual(self.commands(), [(CommandKind.SET_BRUSH_SIZE, menu_module.MIN_BRUSH_SIZE)])
+
+    def test_preview_shows_color_and_size(self):
+        self.app.color = (0, 0, 255)
+        self.app.brush_size = 9
+        frame = np.zeros((self.H, self.W, 3), np.uint8)
+        self.menu.draw_interactibles(frame)
+        center = (self.W - 1 - 30, 55 + 20 + 18)
+        self.assertEqual(tuple(frame[center[1], center[0]]), (255, 0, 0))  # Blue pen, drawn in BGR
+
     def test_clear_with_no_points_sends_nothing(self):
         self.hold('Clear', 1.2)
         self.assertEqual(self.commands(), [])

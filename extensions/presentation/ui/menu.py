@@ -18,7 +18,7 @@ import numpy as np
 
 from Hand import Finger
 from Interactible import Interactible, Menu
-from extensions.contracts import AppCommand, CommandKind
+from extensions.contracts import AppCommand, CommandKind, MAX_BRUSH_SIZE, MIN_BRUSH_SIZE
 
 COLORS = {  # RGB, the order the core's SET_COLOR command uses
     'White': (255, 255, 255),
@@ -27,6 +27,7 @@ COLORS = {  # RGB, the order the core's SET_COLOR command uses
     'Blue': (0, 0, 255),
 }
 BUTTON_HEIGHT, MARGIN, MAX_BUTTON_WIDTH = 55, 10, 80
+SIZE_STEP = 1  # Size - / Size + change the brush by this much
 
 
 class CommandMenu(Menu):
@@ -63,20 +64,35 @@ class CommandMenu(Menu):
             item.min_y, item.max_y = y, y + BUTTON_HEIGHT
 
     # ----- drawing -----
-    def _draw_label(self, frame, item):
-        """Text is drawn mirrored so that it reads correctly after the final cv2.flip."""
-        x0, x1, y0, y1 = int(item.min_x), int(item.max_x), int(item.min_y), int(item.max_y)
+    @staticmethod
+    def _mirrored_text(frame, text, x0, x1, y0, y1, dark_text):
+        """Centered text in a box. It is drawn mirrored so that it reads correctly after the final cv2.flip."""
         height, width = y1 - y0, x1 - x0
-        (text_w, text_h), _ = cv2.getTextSize(item.name, cv2.FONT_HERSHEY_SIMPLEX, 0.5, 1)
+        (text_w, text_h), _ = cv2.getTextSize(text, cv2.FONT_HERSHEY_SIMPLEX, 0.5, 1)
         origin = ((width - text_w) // 2, (height + text_h) // 2)
         outline = np.zeros((height, width), np.uint8)
-        text = np.zeros((height, width), np.uint8)
-        cv2.putText(outline, item.name, origin, cv2.FONT_HERSHEY_SIMPLEX, 0.5, 255, 3, cv2.LINE_AA)
-        cv2.putText(text, item.name, origin, cv2.FONT_HERSHEY_SIMPLEX, 0.5, 255, 1, cv2.LINE_AA)
+        glyphs = np.zeros((height, width), np.uint8)
+        cv2.putText(outline, text, origin, cv2.FONT_HERSHEY_SIMPLEX, 0.5, 255, 3, cv2.LINE_AA)
+        cv2.putText(glyphs, text, origin, cv2.FONT_HERSHEY_SIMPLEX, 0.5, 255, 1, cv2.LINE_AA)
         roi = frame[y0:y1, x0:x1]
+        roi[cv2.flip(outline, 1) > 0] = (255, 255, 255) if dark_text else (0, 0, 0)
+        roi[cv2.flip(glyphs, 1) > 0] = (0, 0, 0) if dark_text else (255, 255, 255)
+
+    def _draw_label(self, frame, item):
         light_button = sum(item.fill_color) / 3 > 200  # Dark text on a light button, light text otherwise
-        roi[cv2.flip(outline, 1) > 0] = (255, 255, 255) if light_button else (0, 0, 0)
-        roi[cv2.flip(text, 1) > 0] = (0, 0, 0) if light_button else (255, 255, 255)
+        self._mirrored_text(frame, item.name, int(item.min_x), int(item.max_x),
+                            int(item.min_y), int(item.max_y), dark_text=light_button)
+
+    def _draw_brush_preview(self, frame):
+        """Current pen color and size, under the buttons at the left of the screen."""
+        width = frame.shape[1]
+        radius = min(self.app.brush_size, 15)
+        center = (width - 1 - (MARGIN + 20), BUTTON_HEIGHT + 2 * MARGIN + 18)
+        cv2.circle(frame, center, radius, tuple(int(c) for c in self.app.color[::-1]), -1, cv2.LINE_AA)
+        cv2.circle(frame, center, radius + 1, (255, 255, 255), 1, cv2.LINE_AA)
+        x_screen, y = MARGIN + 40, center[1] - 10
+        self._mirrored_text(frame, f'Size {self.app.brush_size}', width - (x_screen + 70), width - x_screen,
+                            y, y + 20, dark_text=False)
 
     def draw_interactibles(self, frame):
         self._layout(frame.shape[1])
@@ -87,6 +103,7 @@ class CommandMenu(Menu):
             if self.rgb_by_name.get(item.name) == tuple(self.app.color):  # Active pen color
                 cv2.rectangle(frame, (int(item.min_x), int(item.min_y)),
                               (int(item.max_x), int(item.max_y)), (0, 255, 255), 3)
+        self._draw_brush_preview(frame)
         return frame
 
     # ----- interaction -----
@@ -133,6 +150,10 @@ def build_menu(app) -> CommandMenu:
     def set_color(name):
         app.submit(AppCommand(CommandKind.SET_COLOR, COLORS[name]))
 
+    def resize(step):
+        size = min(MAX_BRUSH_SIZE, max(MIN_BRUSH_SIZE, app.brush_size + step))
+        app.submit(AppCommand(CommandKind.SET_BRUSH_SIZE, size))
+
     def undo(_):
         app.submit(AppCommand(CommandKind.UNDO))
 
@@ -142,7 +163,9 @@ def build_menu(app) -> CommandMenu:
             app.submit(AppCommand(CommandKind.DELETE_POINTS, ids))
 
     buttons = [(name, rgb, set_color) for name, rgb in COLORS.items()]
-    buttons += [('Undo', (90, 90, 90), undo), ('Clear', (40, 40, 40), clear)]
+    buttons += [('Size -', (90, 90, 90), lambda _: resize(-SIZE_STEP)),
+                ('Size +', (90, 90, 90), lambda _: resize(SIZE_STEP)),
+                ('Undo', (90, 90, 90), undo), ('Clear', (40, 40, 40), clear)]
 
     interactibles = []
     for name, rgb, action in buttons:

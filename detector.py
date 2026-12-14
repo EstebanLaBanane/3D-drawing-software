@@ -106,8 +106,9 @@ def main_loop(rgbd_source=None):
             if app.quit:
                 break
             ids, positions, colors = app.arrays()
+            sizes = app.sizes(ids)
             paths = app.store.stroke_paths(ids) if app.mode == '2D' else None
-            frame = composite(frame,drawing_layer(frame.shape,positions,colors,calibration,depth,paths))
+            frame = composite(frame,drawing_layer(frame.shape,positions,colors,calibration,depth,paths,sizes))
             # Retained tracks avoid skeleton flicker, but never feed edits/transforms.
             for hand in hands:
                 color = (0,180,255) if hand.held else ((0,0,255) if hand.label == 'Right' else (255,0,0))
