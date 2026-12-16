@@ -1,6 +1,6 @@
 ﻿from collections import deque
 import numpy as np
-from extensions.contracts import AppCommand,CommandKind,UiState
+from extensions.contracts import AppCommand,CommandKind,UiState,DEFAULT_BRUSH_SIZE,MIN_BRUSH_SIZE,MAX_BRUSH_SIZE
 from extensions.data.drawing_store import DrawingStore
 from .palm_gesture import GestureState
 from .transform.pose import wheel_pose
@@ -10,7 +10,7 @@ class Coordinator:
     def __init__(self,depth_available=False):
         self.stores={'2D':DrawingStore(2,min_step=3),'3D':DrawingStore(3)}
         self.mode='2D'; self.filter_mode='EMA'; self.pending=None
-        self.color=(255,255,255); self.session=None; self.queue=deque()
+        self.color=(255,255,255); self.brush_size=DEFAULT_BRUSH_SIZE; self.session=None; self.queue=deque()
         self.gestures=GestureState(); self.palms=GestureState()
         self.depth_available=depth_available; self.camera_available=True
         self.quit=False; self.suppressed=False; self.diagnostic=''; self.tracking='missing'
@@ -23,10 +23,11 @@ class Coordinator:
         if self.pending: self.filter_mode=self.pending; self.pending=None
     def get_ui_state(self):
         return UiState(self.mode,self.filter_mode,self.pending,self.color,self.session is not None,
-                       self.tracking,len(self.store.records),bool(self.store.history),self.camera_available,self.diagnostic)
+                       self.tracking,len(self.store.records),bool(self.store.history),self.camera_available,self.diagnostic,self.brush_size)
     def arrays(self):
         if self.session: return self.session.ids,self.session.preview.copy(),self.session.colors.copy()
         return self.store.arrays()
+    def sizes(self,ids): return self.store.sizes_for(ids)
     def commands(self):
         commands=list(self.queue); self.queue.clear(); skip=False
         priority={CommandKind.QUIT:0,CommandKind.SET_MODE:1,CommandKind.UNDO:2}
@@ -48,6 +49,10 @@ class Coordinator:
                     if len(value)!=3 or any(type(v)!=int or not 0<=v<=255 for v in value): raise ValueError('Invalid RGB')
                     self.store.finish()
                     self.color=tuple(value)
+                elif kind==CommandKind.SET_BRUSH_SIZE:
+                    if type(value)!=int or not MIN_BRUSH_SIZE<=value<=MAX_BRUSH_SIZE: raise ValueError('Invalid brush size')
+                    self.store.finish()  # The next stroke starts with the new size
+                    self.brush_size=value
                 elif kind==CommandKind.DELETE_POINTS:
                     ids=tuple(value)
                     if any(i not in self.store.records for i in ids): raise ValueError('Unknown point ID')
@@ -83,7 +88,7 @@ class Coordinator:
         if right is not None and not captured and labels.get('Right') in ('Pointing','Erase'):
             p=right[2][8]
             if np.isfinite(p).all():
-                if labels['Right']=='Pointing': self.store.add(p,self.color)
+                if labels['Right']=='Pointing': self.store.add(p,self.color,self.brush_size)
                 elif self.mode == '3D':
                     self.diagnostic='3D gesture eraser requires visible-point selection; use DELETE_POINTS IDs'
                 else:

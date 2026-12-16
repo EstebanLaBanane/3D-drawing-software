@@ -1,4 +1,5 @@
 ﻿import numpy as np
+from extensions.contracts import DEFAULT_BRUSH_SIZE
 
 class DrawingStore:
     """Stable IDs and unlimited completed-action history, independent per mode."""
@@ -7,6 +8,7 @@ class DrawingStore:
         self.min_step = min_step
         self.strokes = []
         self.records = {}
+        self.sizes = {}  # point id -> brush size; kept apart so records stay (position, color)
         self.next_id = 0
         self.history = []
         self.pending = None
@@ -17,13 +19,16 @@ class DrawingStore:
         return (ids, np.array([self.records[i][0] for i in ids], dtype=float).reshape(-1,self.dimensions),
                 np.array([self.records[i][1] for i in ids], dtype=np.uint8).reshape(-1,3))
 
+    def sizes_for(self, ids):
+        return np.array([self.sizes.get(i, DEFAULT_BRUSH_SIZE) for i in ids], dtype=float)
+
     def finish(self):
         if self.pending and self.pending[1]:
             self.history.append(self.pending)
         self.pending = None
         self.stroke_samples.clear()
 
-    def add(self, position, color):
+    def add(self, position, color, size=DEFAULT_BRUSH_SIZE):
         if self.pending is None or self.pending[0] != 'add':
             self.finish(); self.pending = ('add', [])
             self.strokes.append(self.pending[1])
@@ -37,6 +42,7 @@ class DrawingStore:
         self.stroke_samples.add(key)
         i = self.next_id; self.next_id += 1
         self.records[i] = (np.array(position, dtype=float), tuple(color))
+        self.sizes[i] = size
         self.pending[1].append(i)
 
     def stroke_paths(self, ids):
