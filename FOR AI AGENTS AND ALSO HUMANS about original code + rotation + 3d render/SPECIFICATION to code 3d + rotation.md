@@ -2,15 +2,22 @@
 
 **Status:** revision 2 — updated requirements; implementation not verified. Supersedes the previous specification. The two-open-palms interpretation below is a disclosed design assumption.  
 **Purpose:** instructions for a coding agent integrating new features into an existing team project for 3D Vision Intelligence.  
-**Language:** Python; English identifiers, Russian explanatory comments for changes to existing code. Retain existing comments and conventions.  
+**Language:** Python; English identifiers, English explanatory comments for changes to existing code. Retain existing comments and conventions.  
 **Priority:** preserve the existing implementation and behavior; extend it incrementally, not by rewriting it.
+
+> **Update, 2026-12-16 (takes precedence over the text below).** The right hand only draws.
+> The left hand controls all interactions: index finger held on a button for 1 second to
+> press it, index and middle fingers to erase. Two open palms still move and rotate.
+> In 3D, at every launch, each hand must be held still for about 1 second at 50-80 cm to
+> calibrate its size; depth closer than about 46 cm is then estimated. Details:
+> `IMPLEMENTATION_NOTES.md`.
 
 ## 1. Mandatory agent instructions (highest priority)
 
 - Treat the existing repository as the source of truth for current implementation. Read all existing Python files, dependency/configuration files and entry points before editing. Inspect the working-tree diff if Git is available; preserve teammates' uncommitted changes. Never reset, overwrite or discard them.
 - **Do not change the existing programming logic, architecture, public interfaces, naming, gesture classification strategy, camera/display interaction, or UI behavior unnecessarily.** All new functionality MUST live in new files grouped into architectural packages; existing files receive only indispensable integration hooks or narrowly justified architectural fixes. Never replace an existing file wholesale, even with equivalent code. The logical TO-BE architecture below is not permission to reorganize existing files.
 - Existing code may be modified only where necessary to integrate an approved feature or fix a demonstrated blocker. Preserve all unrelated behavior. Do not replace MediaPipe, OpenCV, `Hand`, `Finger`, `Menu`, or the existing main loop with a new framework. Do not migrate to another gesture model or change gesture thresholds wholesale.
-- Every changed logical block in a pre-existing file MUST have a nearby, detailed Russian comment explaining (1) what the previous logic did, (2) why it is insufficient for the approved feature, (3) what exactly changed, and (4) which old behavior remains intact. For a removed/replaced block, place the comment at the replacement/integration point; do not retain dead commented-out code. Use a marker such as `# [3D-EXT: TR-07]`. Explain nontrivial new algorithms too. Do not merely write “fixed bug” or narrate syntax.
+- Every changed logical block in a pre-existing file MUST have a nearby, detailed English comment explaining (1) what the previous logic did, (2) why it is insufficient for the approved feature, (3) what exactly changed, and (4) which old behavior remains intact. For a removed/replaced block, place the comment at the replacement/integration point; do not retain dead commented-out code. Use a marker such as `# [3D-EXT: TR-07]`. Explain nontrivial new algorithms too. Do not merely write “fixed bug” or narrate syntax.
 - Keep changes minimal and reviewable. Do not perform mass formatting, renaming, unrelated cleanup, dependency upgrades, or destructive Git operations. Do not delete the original prototype or model assets. If an incompatible architectural change seems indispensable, document the conflict and obtain approval before undertaking that change; proceed with independent compatible tasks meanwhile.
 - Maintain a change log (`IMPLEMENTATION_NOTES.md`) with file/function, previous behavior, change, reason, requirement/test ID, compatibility impact, and verification result for every modification to existing code. Distinguish observed facts from assumptions. Record any new dependency and its reason.
 - No fabricated hardware capabilities, tests, benchmark results, or SDK calls. If the Gemini camera is unavailable, implement and test the camera-independent pipeline with synthetic RGB-D frames; label hardware tests NOT RUN. Never treat MediaPipe relative landmark Z as metric depth.
@@ -19,11 +26,11 @@ Example required comment at an integration point (illustrative, not a patch):
 
 ```python
 # [3D-EXT: TR-01, TR-06]
-# Раньше действие определялось внутри обработки каждой руки отдельно.
-# Для жеста двумя кулаками необходимо дождаться результатов обеих рук
-# одного кадра, иначе невозможно корректно начать и завершить вращение.
-# Существующий способ распознавания жестов сохранён; добавлен только
-# вызов модуля преобразования после сбора данных обеих рук.
+# The action used to be decided while processing each hand separately.
+# A two-hand gesture needs the results of both hands from the same frame,
+# otherwise the rotation cannot start and end correctly.
+# The existing gesture recognition is kept; only a call to the transform
+# module was added, after the data of both hands has been collected.
 ```
 
 ### 1.1 Change boundary and collaboration
@@ -423,7 +430,7 @@ Implement automated mathematical, state, history, rendering and synthetic camera
 | RG-05 | Mirrored presentation with asymmetric synthetic depth/point/UI pattern | Occlusion, input position and screen overlay align; text legible |
 | RG-06 | Active stroke/transform with Undo or mode switch | Deterministic finalization, correct mode history, no immediate accidental reactivation |
 | RG-07 | No camera / SDK absent / all invalid depths | Clear diagnostic, webcam path works if available; no fabricated depth |
-| RG-08 | Review diff of original files | Every modified block justified and commented in Russian; unrelated code unchanged |
+| RG-08 | Review diff of original files | Every modified block justified and commented in English; unrelated code unchanged |
 
 ### New revision acceptance checks
 

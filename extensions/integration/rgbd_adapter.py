@@ -20,7 +20,10 @@ class AlignedRgbdSource:
     read() returns (BGR uint8, aligned float32 depth_mm, Calibration), or None.
     No Gemini SDK/model is assumed. The webcam does not import an SDK.
     """
-    def __init__(self,provider): self.provider=provider
+    def __init__(self,provider):
+        self.provider=provider
+        # True when the camera already delivers a mirrored image (used for hand labels).
+        self.mirrored=getattr(provider,'mirrored',False)
     def read(self):
         data=self.provider.read()
         if data is None: return None

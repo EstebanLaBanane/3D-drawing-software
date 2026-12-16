@@ -2,3 +2,4 @@ __pycache__
 .vscode
 # Machine-local SDK location; never require teammates to use this PC's paths.
 camera.local.json
+.venv

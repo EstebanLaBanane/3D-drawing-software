@@ -27,9 +27,10 @@ class Coordinator:
     def arrays(self):
         if self.session: return self.session.ids,self.session.preview.copy(),self.session.colors.copy()
         return self.store.arrays()
-    # [3D-EXT: AH-04, SV-05] Раньше 3D-ластик был отключён: координатор не знал
-    # видимость точек. Выборка поступает из отдельного алгоритма по текущей глубине;
-    # удаление остаётся здесь и группируется как один непрерывный жест для Undo.
+    def sizes(self,ids): return self.store.sizes_for(ids)
+    # [3D-EXT: AH-04, SV-05] The 3D eraser used to be disabled because the coordinator did
+    # not know which points were visible. A separate algorithm selects them from the current
+    # depth; deletion stays here and is grouped as one continuous gesture for Undo.
     def erase_visible(self, ids):
         if self.mode == '3D' and self.session is None and not self.suppressed and not self.quit:
             self.store.delete(ids)
@@ -65,7 +66,7 @@ class Coordinator:
                 self.diagnostic=''
             except (ValueError,TypeError) as error: self.diagnostic=str(error)
         return skip
-    def step(self,hands,t,captured=False,skip=False,preconfirmed=False,held_right=False):
+    def step(self,hands,t,captured=False,skip=False,preconfirmed=False,held_right=False,held_left=False):
         # hands: side -> (legacy label, open signal, current mode landmarks)
         skip=self.commands() or skip
         self.gestures.missing(hands); self.palms.missing(hands)
@@ -73,9 +74,13 @@ class Coordinator:
         labels={s:h[0] if preconfirmed else self.gestures.update(s,h[0]) for s,h in hands.items()}
         palms={s:h[1] if preconfirmed else self.palms.update(s,h[1]) for s,h in hands.items()}
         both=len(hands)==2 and all(palms.get(s) is True for s in ('Left','Right'))
-        right=hands.get('Right'); editing=both or (right is not None and labels.get('Right') in ('Pointing','Erase'))
+        right=hands.get('Right'); left=hands.get('Left')
+        # The right hand only draws, the left hand only erases (and presses buttons).
+        drawing=right is not None and labels.get('Right')=='Pointing'
+        erasing=left is not None and labels.get('Left')=='Erase'
+        editing=both or drawing or erasing
         if self.suppressed:
-            if not editing and not held_right: self.suppressed=False
+            if not editing and not held_right and not held_left: self.suppressed=False
             skip=True
         if self.quit or skip: return
         self.tracking='valid' if hands else 'missing'
@@ -90,18 +95,19 @@ class Coordinator:
                 try: self.session.update(pose,t)
                 except ValueError: self.tracking='invalid'
             return
-        if right is not None and not captured and labels.get('Right') in ('Pointing','Erase'):
-            p=right[2][8]
-            if np.isfinite(p).all():
-                if labels['Right']=='Pointing': self.store.add(p,self.color,self.brush_size)
-                elif self.mode == '3D':
-                    # [3D-EXT: AH-04] Раньше здесь постоянно показывали заглушку.
-                    # Теперь видимые ID удаляются через erase_visible после шага;
-                    # без данных видимости этот путь безопасно не удаляет ничего.
-                    pass
-                else:
-                    ids,positions,_=self.store.arrays()
-                    radius=20 if self.mode=='2D' else 25
-                    self.store.delete([i for i,x in zip(ids,positions) if np.linalg.norm(x-p)<=radius])
+        # One action at a time: erasing pauses drawing, including during a brief loss
+        # of the left hand, so each gesture stays a single Undo step.
+        pending=self.store.pending[0] if self.store.pending else None
+        if erasing:
+            p=left[2][8]
+            # In 3D the visible IDs are deleted through erase_visible after this step.
+            if self.mode=='2D' and np.isfinite(p).all():
+                ids,positions,_=self.store.arrays()
+                self.store.delete([i for i,x in zip(ids,positions) if np.linalg.norm(x-p)<=20])
             return
-        if not held_right: self.store.finish()
+        if held_left and pending=='delete': return
+        if drawing and not captured:
+            p=right[2][8]
+            if np.isfinite(p).all(): self.store.add(p,self.color,self.brush_size)
+            return
+        if not (held_right and pending=='add'): self.store.finish()

@@ -7,6 +7,7 @@ import numpy as np
 import cv2
 
 from extensions.integration.astra_openni import Frame, VideoMode, decode_frame, load_sdk
+from extensions.integration.rgbd_adapter import AlignedRgbdSource
 from extensions.integration.launch import parse_options, open_source
 from extensions.application.coordinator import Coordinator
 from extensions.application.visible_selection import visible_ids
@@ -63,6 +64,17 @@ class AstraIntegration(TestCase):
         frame = Frame(dataSize=8, data=C.addressof(buffer), width=2, height=1,
                       videoMode=VideoMode(200, 2, 1, 30), stride=8)
         np.testing.assert_array_equal(decode_frame(frame), [[[0, 0, 255], [255, 0, 0]]])
+
+    def test_mirrored_source_only_changes_hand_labels(self):
+        import detector
+        frame = (np.zeros((480, 640, 3), np.uint8), np.full((480, 640), 1000, np.float32),
+                 Calibration(500, 500, 320, 240))
+        tracker = SimpleNamespace(process=lambda *a: [], close=lambda: None)
+        for mirrored in (True, False):
+            provider = SimpleNamespace(read=lambda: frame, release=lambda: None, mirrored=mirrored)
+            with patch.object(detector, 'HandTracker', return_value=tracker) as make:
+                detector.main_loop(AlignedRgbdSource(provider), '3D', frame_limit=1, display=False)
+            self.assertEqual(make.call_args.kwargs['mirrored_input'], mirrored)
 
     def test_missing_sdk_and_webcam_does_not_load_sdk(self):
         with tempfile.TemporaryDirectory() as tmp:

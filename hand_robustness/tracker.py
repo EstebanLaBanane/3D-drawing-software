@@ -49,6 +49,7 @@ class HandState:
     raw_gesture: Gesture       # per-frame, noisy
     held: bool                 # True if this frame is a dropout fill-in
     missed: int                # consecutive frames not detected
+    world: np.ndarray = None   # (21, 3) hand shape in metres, hand-centred; None if unavailable
 
     @property
     def index_tip(self):
@@ -65,6 +66,7 @@ class _Track:
     votes: deque = field(default_factory=lambda: deque(maxlen=15))
     last_raw: np.ndarray = None
     last_smooth: np.ndarray = None
+    last_world: np.ndarray = None
     last_raw_gesture: Gesture = Gesture.UNKNOWN
     missed: int = 0
 
@@ -122,28 +124,31 @@ class HandTracker:
         return self.update(self._detect(bgr_frame, t, w, h), w, t)
 
     def _detect(self, bgr_frame, t, w, h):
-        """Backend-specific part. Returns [(pts (21,3) px, label, score)]."""
+        """Backend-specific part. Returns [(pts (21,3) px, label, score, world (21,3) m)]."""
         import cv2
         rgb = cv2.cvtColor(bgr_frame, cv2.COLOR_BGR2RGB)
-        raw = []   # (list of (x,y,z) normalised, label, score)
+        raw = []   # (list of (x,y,z) normalised, label, score, list of (x,y,z) metres)
         if self.backend == "legacy":
             res = self.hands.process(rgb)
-            for lms, hd in zip(res.multi_hand_landmarks or [], res.multi_handedness or []):
+            for lms, hd, wd in zip(res.multi_hand_landmarks or [], res.multi_handedness or [],
+                                   res.multi_hand_world_landmarks or []):
                 c = hd.classification[0]
-                raw.append(([(p.x, p.y, p.z) for p in lms.landmark], c.label, c.score))
+                raw.append(([(p.x, p.y, p.z) for p in lms.landmark], c.label, c.score,
+                            [(p.x, p.y, p.z) for p in wd.landmark]))
         else:
             ts = max(int(t * 1000), self._last_ts_ms + 1)   # must strictly increase
             self._last_ts_ms = ts
             res = self.hands.detect_for_video(
                 self._mp.Image(image_format=self._mp.ImageFormat.SRGB, data=rgb), ts)
-            for lms, cats in zip(res.hand_landmarks, res.handedness):
-                raw.append(([(p.x, p.y, p.z) for p in lms], cats[0].category_name, cats[0].score))
+            for lms, cats, wd in zip(res.hand_landmarks, res.handedness, res.hand_world_landmarks):
+                raw.append(([(p.x, p.y, p.z) for p in lms], cats[0].category_name, cats[0].score,
+                            [(p.x, p.y, p.z) for p in wd]))
         dets = []
-        for pts, label, score in raw:
+        for pts, label, score, world in raw:
             pts = np.array(pts) * np.array([w, h, w])
             if not self.mirrored_input:  # MediaPipe assumes a mirrored image
                 label = "Left" if label == "Right" else "Right"
-            dets.append((pts, label, score))
+            dets.append((pts, label, score, np.array(world, dtype=float)))
         return dets
 
     def update(self, dets, w, t):
@@ -151,7 +156,9 @@ class HandTracker:
         smoothing, gestures, dropout hold. Unit-tested in test_tracking.py."""
         if not np.isfinite(t) or not np.isfinite(w) or w <= 0:
             raise ValueError("Tracking requires finite time and a positive frame width")
-        dets = [(np.asarray(p, dtype=float), label, score) for p, label, score in dets
+        # The hand shape in metres is optional: detections may be (pts, label, score).
+        dets = [(np.asarray(p, dtype=float), label, rest[0] if rest else None)
+                for p, label, _, *rest in dets
                 if np.shape(p) == (21, 3) and np.isfinite(p).all()
                 and label in ("Left", "Right")]
         # --- match detections to existing tracks by wrist distance --------
@@ -169,14 +176,14 @@ class HandTracker:
             if di in used_d or tid in used_t:
                 continue
             used_d.add(di); used_t.add(tid)
-            self._update_track(self._tracks[tid], *dets[di][:2], t)
-        for di, (pts, label, _) in enumerate(dets):
+            self._update_track(self._tracks[tid], *dets[di][:2], t, dets[di][2])
+        for di, (pts, label, world) in enumerate(dets):
             if di not in used_d:  # new hand
                 tr = _Track(self._next_id, OneEuroFilter(**self._fkw),
                             deb=Debouncer(self._confirm))
                 self._next_id += 1
                 self._tracks[tr.id] = tr
-                self._update_track(tr, pts, label, t)
+                self._update_track(tr, pts, label, t, world)
                 used_t.add(tr.id)
 
         # --- age out tracks that weren't seen ------------------------------
@@ -203,8 +210,9 @@ class HandTracker:
         self.hands.close()
 
     # ------------------------------------------------------------------
-    def _update_track(self, tr, pts, label, t):
+    def _update_track(self, tr, pts, label, t, world=None):
         tr.missed = 0
+        tr.last_world = world
         tr.last_raw = pts
         tr.votes.append(label)
         tr.last_smooth = tr.filt(pts, t)
@@ -215,4 +223,4 @@ class HandTracker:
         label = Counter(tr.votes).most_common(1)[0][0]
         return HandState(tr.id, label, tr.last_smooth, tr.last_raw,
                          tr.deb.current, tr.last_raw_gesture,
-                         held=tr.missed > 0, missed=tr.missed)
+                         held=tr.missed > 0, missed=tr.missed, world=tr.last_world)

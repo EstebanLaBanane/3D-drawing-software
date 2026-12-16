@@ -29,7 +29,8 @@ def open_source(args):
         try:
             source = AlignedRgbdSource(AstraOpenNIProvider(
                 args.openni or config.get('openni'), uri=args.uri,
-                color_index=args.color_index if args.color_index is not None else config.get('color_index', 0)))
+                color_index=args.color_index if args.color_index is not None else config.get('color_index', 0),
+                mirrored=config.get('mirrored', True)))
         except (RuntimeError, OSError) as error:
             if args.camera == 'astra' or args.mode == '3D': raise
             print(f'Astra unavailable: {error}\nStarting webcam in 2D.')

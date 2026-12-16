@@ -1,8 +1,9 @@
 """Read-only 3D brush selection using the renderer's disk, tie and occlusion rules."""
 import numpy as np
+from extensions.contracts import disk_radii
 
 
-def visible_ids(ids, positions, calibration, depth, pointer, radius=20):
+def visible_ids(ids, positions, calibration, depth, pointer, radius=20, sizes=None):
     if calibration is None or depth is None or not len(ids): return ()
     k = calibration; h, w = depth.shape
     pointer = np.asarray(pointer, float)
@@ -16,7 +17,7 @@ def visible_ids(ids, positions, calibration, depth, pointer, radius=20):
     index = np.flatnonzero(valid); p = positions[valid]
     if not len(p): return ()
     z = p[:, 2]; uv = p[:, :2]/z[:, None]*[k.fx, k.fy]+[k.cx, k.cy]
-    radii = np.clip(1800/z, 1, 40)
+    radii = disk_radii(z, None if sizes is None else np.asarray(sizes, float)[valid])
     intersects = (uv[:, 0]+radii >= x0) & (uv[:, 0]-radii <= x1) & (
         uv[:, 1]+radii >= y0) & (uv[:, 1]-radii <= y1)
     index = index[intersects]; uv = uv[intersects]; z = z[intersects]; radii = radii[intersects]

@@ -1,7 +1,7 @@
 ﻿import cv2
 import numpy as np
 from hand_robustness.strokes import chaikin
-from extensions.contracts import DEFAULT_BRUSH_SIZE
+from extensions.contracts import DEFAULT_BRUSH_SIZE,disk_radii
 
 def drawing_layer(shape,positions,colors,calibration=None,depth=None,strokes=None,sizes=None):
     h,w=shape[:2]; layer=np.zeros((h,w,4),np.uint8)
@@ -30,32 +30,19 @@ def drawing_layer(shape,positions,colors,calibration=None,depth=None,strokes=Non
     p=positions[valid]; c=colors[valid]; s=sizes[valid]
     if not len(p): return layer
     z=p[:,2]; uv=p[:,:2]/z[:,None]*[k.fx,k.fy]+[k.cx,k.cy]
-    radii=np.clip(1800/z,10,400)
+    radii=disk_radii(z,s)  # Brush size scales the depth-dependent disk
     visible=(uv[:,0]+radii>=0)&(uv[:,0]-radii<w)&(uv[:,1]+radii>=0)&(uv[:,1]-radii<h)
     uv=uv[visible]; z=z[visible]; radii=radii[visible]; c=c[visible]
-    # Batch disks by bounding radius; no Python loop per stored point.
-    pixel_batches=[]; point_batches=[]
-    groups=np.ceil(radii).astype(int)
-    for r in np.unique(groups):
-        indices=np.flatnonzero(groups==r)
-        yy,xx=np.mgrid[-r:r+2,-r:r+2]
-        offsets=np.column_stack((xx.ravel(),yy.ravel()))
-        xy=np.floor(uv[indices]).astype(int)[:,None,:]+offsets[None,:,:]
-        delta=xy-uv[indices,None,:]
-        mask=(np.sum(delta*delta,axis=2)<=radii[indices,None]**2)
-        mask&=(xy[:,:,0]>=0)&(xy[:,:,0]<w)&(xy[:,:,1]>=0)&(xy[:,:,1]<h)
-        row,col=np.nonzero(mask)
-        pixel_batches.append(xy[row,col,1]*w+xy[row,col,0]); point_batches.append(indices[row])
-    zbuffer=np.full(h*w,np.inf)
-    if pixel_batches:
-        pixels=np.concatenate(pixel_batches); indices=np.concatenate(point_batches)
-        np.minimum.at(zbuffer,pixels,z[indices])
-        nearest=z[indices]==zbuffer[pixels]
-        winners=np.full(h*w,len(z),dtype=int)
-        np.minimum.at(winners,pixels[nearest],indices[nearest])
-        chosen=winners<len(z)
-        flat=layer.reshape(-1,4); flat[chosen,:3]=c[winners[chosen]]; flat[chosen,3]=255
-    zbuffer=zbuffer.reshape(h,w)
+    # Paint far to near, so the nearest disk wins; equal depths keep the first point.
+    # OpenCV fills large brushes far faster than per-pixel index arrays.
+    zbuffer=np.full((h,w),np.inf,np.float32); owner=np.full((h,w),-1,np.int32)
+    centers=np.rint(uv*16).astype(int); r16=np.rint(radii*16).astype(int)  # 1/16 px precision
+    for i in np.lexsort((-np.arange(len(z)),-z)):
+        center=(int(centers[i,0]),int(centers[i,1])); r=int(r16[i])
+        cv2.circle(zbuffer,center,r,float(z[i]),-1,cv2.LINE_8,4)
+        cv2.circle(owner,center,r,int(i),-1,cv2.LINE_8,4)
+    chosen=owner>=0
+    layer[chosen,:3]=c[owner[chosen]]; layer[chosen,3]=255
     if depth is not None:
         hidden=np.isfinite(depth)&(depth>0)&(depth+10<zbuffer)
         layer[hidden]=0

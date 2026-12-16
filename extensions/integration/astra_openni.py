@@ -100,11 +100,12 @@ def decode_frame(frame):
 
 
 class AstraOpenNIProvider:
-    def __init__(self, directory=None, uri=None, timeout_ms=2000, color_index=0):
+    def __init__(self, directory=None, uri=None, timeout_ms=2000, color_index=0, mirrored=True):
         self.lib, self.search = load_sdk(directory)
         self.device = C.c_void_p(); self.streams = []; self.initialized = False
         self.timeout_ms = timeout_ms; self.last_timestamp = -1
         self.uvc = None
+        self.mirrored = mirrored  # The Astra image is selfie-like: hand labels must not be swapped
         try:
             self.check(self.lib.oniInitialize(2003), 'initialize OpenNI2')
             self.initialized = True

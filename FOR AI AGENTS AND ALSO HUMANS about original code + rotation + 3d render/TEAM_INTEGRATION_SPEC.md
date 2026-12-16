@@ -2,6 +2,13 @@
 
 **Revision 2 | For teammates and their coding agents | Read with `SPECIFICATION.md` (revision 2).**
 
+> **Update, 2026-12-16 (takes precedence over the text below).** The right hand only draws.
+> The left hand controls all interactions: index finger held on a button for 1 second to
+> press it, index and middle fingers to erase. Two open palms still move and rotate.
+> In 3D, at every launch, each hand must be held still for about 1 second at 50-80 cm to
+> calibrate its size; depth closer than about 46 cm is then estimated. Details:
+> `IMPLEMENTATION_NOTES.md`.
+
 This is a protection and integration contract, not a request to rewrite the program. The AS-IS part below is based on static inspection of the supplied `detector.py`, `Hand.py`, `Interactible.py`, `recognizer.py`; the TO-BE part describes the required extension, not a claim that it already exists in the team's current branch. Inspect the live branch before editing. The division is by responsibility, not proven individual authorship.
 
 ## 1. Ownership and change control
@@ -16,7 +23,7 @@ This is a protection and integration contract, not a request to rewrite the prog
 | Final display | `cv2.flip`, `cv2.imshow`, `cv2.waitKey` | Core: frame composition; UI supplies overlay only |
 | Prototype | `recognizer.py`, gesture_recognizer.task | Preserve separately; not a dependency of main application |
 
-**Hard rules:** all new feature logic belongs in new files under architectural clusters (`extensions/integration`, `application`, `application/transform`, `data`, `presentation`, `presentation/ui`, shared `contracts.py`). Keep original filenames and logic. Only an indispensable hook or architecture-mandated narrow fix can touch a legacy file. Each modified logical block in a legacy file must carry a detailed Russian comment with old behavior, reason, change and preserved behavior, plus requirement ID. No wholesale rewrite, replacement classifier, mass reformat, new event loop, camera restart, unapproved API changes or loss of teammates' uncommitted changes. Record every exception in `IMPLEMENTATION_NOTES.md`. No assumptions that the target implementation is already installed. Coordinate changes to the shared contract with both owners; work in isolated branches and review small diffs before merge.
+**Hard rules:** all new feature logic belongs in new files under architectural clusters (`extensions/integration`, `application`, `application/transform`, `data`, `presentation`, `presentation/ui`, shared `contracts.py`). Keep original filenames and logic. Only an indispensable hook or architecture-mandated narrow fix can touch a legacy file. Each modified logical block in a legacy file must carry a detailed English comment with old behavior, reason, change and preserved behavior, plus requirement ID. No wholesale rewrite, replacement classifier, mass reformat, new event loop, camera restart, unapproved API changes or loss of teammates' uncommitted changes. Record every exception in `IMPLEMENTATION_NOTES.md`. No assumptions that the target implementation is already installed. Coordinate changes to the shared contract with both owners; work in isolated branches and review small diffs before merge.
 
 UI team can change presentation of menus, icons, labels, colors, layout and add widgets in `presentation/ui`; it must not implement transformation math, point storage, history, gesture classification, filters, depth capture or z-buffer logic. The spatial core must not redesign UI or directly manipulate UI widget internals. Shared files and entry point are joint review areas; add a thin hook, not two competing implementations.
 
@@ -208,7 +215,7 @@ Before a UI merge run legacy webcam behavior, no-hands rendering, open-palm star
 
 ## 7. Copyable instruction for UI coding agents
 
-> Read this document and revision 2 SPECIFICATION.md before editing. Inspect the actual repository and preserve all existing code except minimal necessary integration hooks, each with a detailed Russian explanation. Put new UI functionality in the presentation/ui cluster. Use the shared command/read-only state contract. Do not implement or replace camera capture, legacy recognition, transformation, filtering, drawing store, action history, depth or occlusion. Do not create a second main loop or apply a second mirror. If the public core contract is not yet available, build/test the UI against a mock implementing that exact contract, not a parallel production implementation. Coordinate any contract change. Report all touched files and regression tests; never claim hardware testing you did not perform.
+> Read this document and revision 2 SPECIFICATION.md before editing. Inspect the actual repository and preserve all existing code except minimal necessary integration hooks, each with a detailed English explanation. Put new UI functionality in the presentation/ui cluster. Use the shared command/read-only state contract. Do not implement or replace camera capture, legacy recognition, transformation, filtering, drawing store, action history, depth or occlusion. Do not create a second main loop or apply a second mirror. If the public core contract is not yet available, build/test the UI against a mock implementing that exact contract, not a parallel production implementation. Coordinate any contract change. Report all touched files and regression tests; never claim hardware testing you did not perform.
 
 ## 8. Unverified / integration assumptions
 

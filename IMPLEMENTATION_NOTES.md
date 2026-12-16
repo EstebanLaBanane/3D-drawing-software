@@ -1,5 +1,44 @@
 # Implementation notes
 
+## 2026-12-16: close-range hand depth
+
+Problem reported on the real Astra: 3D points reappeared in front of a close hand and
+were hidden with nothing in front. Causes: (1) no depth below ~46 cm (observed minimum
+458-462 mm) and the renderer treats missing depth as "nothing there"; (2) fingertip depth
+came from one pixel, which could be the background.
+
+- New extensions/application/hand_depth.py: windowed sampling, outlier rejection against
+  the hand shape, and an estimate from apparent size (MediaPipe *world* landmarks, focal
+  length) when the sensor is blind. Sensor measurements calibrate the real hand size.
+  It also fills missing depth pixels under a hand, for occlusion and the 3D eraser.
+- tracker.py: HandState.world exposes the hand shape in metres. detector.py: one shared
+  geometry per frame; the raw sensor frame still feeds the depth gauge. 2D is unchanged.
+- **Deviation from the specification:** invalid hand depth used to skip drawing; it is now
+  estimated when a hand shape is available. MediaPipe's relative image Z is still not used.
+- `Coordinator.sizes`, lost in merge 8c4cf91, is restored (its absence crashed every frame).
+
+Verified: synthetic tests (tests/test_hand_depth.py) and a headless run on the real Astra.
+NOT RUN: accuracy with a real hand. Cost: about 9 ms per frame with two blind hands.
+
+Same day, two more fixes:
+- The left hand was drawing with the Astra. The tracker's Left/Right convention is correct
+  for an unmirrored image, so the Astra image is mirrored: labels are no longer swapped
+  for this source. The image is not flipped, so the display is as before. Set "mirrored": false in camera.local.json for a unit that is not.
+- Size +/- had no effect in 3D since the same merge. `disk_radii` in contracts.py now gives
+  the displayed radius to both the renderer and the 3D eraser (which used another range).
+
+Hand roles, at the user's request: the right hand only draws; the left hand presses the
+buttons and erases, in 2D and 3D. Erasing has priority over drawing. The right hand still
+cannot draw over the buttons. Tests: tests/test_hand_roles.py.
+
+User procedure in 3D: at every launch, hold each hand still for about 1 second at
+50-80 cm. HandDepth then learns its real size (one value per Left/Right, not saved to
+disk). Without it, the size of MediaPipe's model hand is assumed.
+
+All remaining Russian code comments were translated into English at the user's request
+(AST comparison: executable code unchanged). Outdated statements were corrected.
+The specification documents now require English comments instead of Russian ones.
+
 ## 2026-12-14: Orbbec Astra launch and usable controls
 
 This section supersedes the earlier statements that the physical camera adapter,

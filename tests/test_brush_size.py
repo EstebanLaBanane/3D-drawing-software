@@ -7,6 +7,7 @@ import numpy as np
 sys.path.insert(0, str(Path(__file__).resolve().parents[1]))
 
 from extensions.application.coordinator import Coordinator
+from extensions.application.visible_selection import visible_ids
 from extensions.contracts import (AppCommand, CommandKind, Calibration, DEFAULT_BRUSH_SIZE,
                                   MAX_BRUSH_SIZE, MIN_BRUSH_SIZE)
 from extensions.presentation.spatial_renderer import drawing_layer
@@ -97,6 +98,18 @@ class BrushSizeRenderTest(unittest.TestCase):
         small = drawing_layer((80, 80, 3), positions, colors, k, None, None, sizes=[3])
         big = drawing_layer((80, 80, 3), positions, colors, k, None, None, sizes=[9])
         self.assertGreater(painted(big), painted(small))
+
+    def test_3d_eraser_reaches_the_edge_of_the_displayed_disk(self):
+        k = Calibration(600, 600, 100, 100)
+        positions = np.array([[0.0, 0.0, 1000.0]])
+        depth = np.full((200, 200), 2000, np.float32)
+        colors = np.array([[255, 255, 255]], np.uint8)
+        for size in (1, 3, 15):
+            layer = drawing_layer((200, 200, 3), positions, colors, k, depth, sizes=[size])
+            edge = np.flatnonzero(layer[100, :, 3]).max()
+            touch = lambda x: visible_ids((7,), positions, k, depth, (x, 100), radius=2, sizes=[size])
+            self.assertEqual(touch(edge + 1), (7,), size)
+            self.assertEqual(touch(edge + 5), (), size)
 
 
 if __name__ == '__main__':
