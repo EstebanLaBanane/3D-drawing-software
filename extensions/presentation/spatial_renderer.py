@@ -28,7 +28,7 @@ def drawing_layer(shape,positions,colors,calibration=None,depth=None,strokes=Non
     p=positions[valid]; c=colors[valid]
     if not len(p): return layer
     z=p[:,2]; uv=p[:,:2]/z[:,None]*[k.fx,k.fy]+[k.cx,k.cy]
-    radii=np.clip(1800/z,1,40)
+    radii=np.clip(1800/z,10,400)
     visible=(uv[:,0]+radii>=0)&(uv[:,0]-radii<w)&(uv[:,1]+radii>=0)&(uv[:,1]-radii<h)
     uv=uv[visible]; z=z[visible]; radii=radii[visible]; c=c[visible]
     # Batch disks by bounding radius; no Python loop per stored point.
