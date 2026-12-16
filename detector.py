@@ -14,6 +14,14 @@ from extensions.application.coordinator import Coordinator
 from extensions.integration.rgbd_adapter import reconstruct
 from extensions.presentation.spatial_renderer import drawing_layer, composite, depth_gauge
 from extensions.contracts import AppCommand, CommandKind
+# [3D-EXT: OM-01, UI-01] Раньше готовый RGB-D источник можно было только внедрить
+# из Python, а команды не имели элементов управления. Подключаем отдельные CLI/UI
+# адаптеры; захват, распознавание и единственный цикл остаются здесь, SDK ленивый.
+from extensions.presentation.ui.controls import Controls
+from extensions.integration.launch import parse_options, open_source
+# [3D-EXT: AH-04, SV-05] Раньше пространственный ластик был заглушкой. Отдельная
+# выборка проверяет видимость; координатор по-прежнему единственный владелец правок.
+from extensions.application.visible_selection import visible_ids
 
 
 def print_name(name: str):
@@ -40,12 +48,17 @@ def tracked_observations(hands, mode, depth=None, calibration=None):
     return observations
 
 
-def main_loop(rgbd_source=None):
+def main_loop(rgbd_source=None, initial_mode='2D', frame_limit=None, display=True):
     # [3D-EXT: RG-07] Capture and model initialization used to run at import time.
     # Initialize inside the entry point so tests can import adapters without a camera;
     # retain the webcam defaults and release every initialized resource on failure.
     cap = tracker = None
     app = Coordinator(depth_available=rgbd_source is not None)
+    # [3D-EXT: OM-03, OM-05] Раньше всегда начинали в 2D. Начальный режим теперь
+    # проходит обычный контракт команд; вызов main_loop() по-прежнему запускает 2D.
+    app.submit(AppCommand(CommandKind.SET_MODE, initial_mode))
+    controls = Controls(app.submit)
+    processed = 0; started = time.monotonic()
     try:
         if rgbd_source is None:
             cap = cv2.VideoCapture(0)
@@ -60,6 +73,12 @@ def main_loop(rgbd_source=None):
         # Now: buttons send commands to the Coordinator; draw/check calls below are unchanged.
         menu = build_menu(app)
         last_shape = None
+        # [3D-EXT: UI-01, FIL-01] Старые два прямоугольника и их callback сохранены.
+        # Новая панель отправляет команды, не меняя хранилище; headless нужен для
+        # проверки реальной камеры без второго цикла и без окон на рабочем столе.
+        if display:
+            cv2.namedWindow('Camera Feed')
+            cv2.setMouseCallback('Camera Feed', controls.mouse)
         while True:
             depth = calibration = None
             if rgbd_source is None:
@@ -101,8 +120,27 @@ def main_loop(rgbd_source=None):
             captured = pointer is not None and any(
                 item.min_x <= pointer[0] <= item.max_x and item.min_y <= pointer[1] <= item.max_y
                 for item in menu.interactibles)
+            # [3D-EXT: UI-01, RG-05] Панель находится в координатах зеркального
+            # экрана; преобразуем только указатель, физические XYZ не зеркалим.
+            # Команда режима потребляется координатором с пропуском редактирования.
+            controls.layout(w, h)
+            captured = controls.pointer(None if pointer is None else (w-1-pointer[0], pointer[1]), timestamp) or captured
+            # [3D-EXT: RG-06] Раньше UI-команды потреблялись внутри step, поэтому
+            # внешний ластик не видел запрета правок. Применяем их до шага и
+            # передаём общий skip обоим путям, сохраняя приоритет Undo/режима.
+            skip_edits = app.commands() or skip_edits
+            was_transforming = app.session is not None
             app.step(observations, timestamp, captured, skip=skip_edits,
                      preconfirmed=True, held_right=held_right)
+            # [3D-EXT: AH-04, RG-06] В 2D ластик работает в прежнем step. Для 3D
+            # выбираем только текущие видимые пиксели под двумя пальцами; после
+            # команды режима/Undo и на кадре завершения трансформации правок нет.
+            if (app.mode == '3D' and not captured and not skip_edits and not was_transforming and
+                    not app.queue and right is not None and right.gesture == Gesture.PEACE and
+                    app.session is None and not app.suppressed and
+                    np.isfinite(reconstruct([right.index_tip], depth, calibration)).all()):
+                erase_ids, erase_positions, _ = app.arrays()
+                app.erase_visible(visible_ids(erase_ids, erase_positions, calibration, depth, right.index_tip))
             if app.quit:
                 break
             ids, positions, colors = app.arrays()
@@ -119,14 +157,21 @@ def main_loop(rgbd_source=None):
             if app.session is not None:
                 cv2.rectangle(frame,(1,1),(w-2,h-2),(0,255,0),3)
             if app.mode == '3D':
+                # [3D-EXT: OM-05] UI мог сменить режим в этом кадре; обновляем
+                # только данные индикатора, чтобы не принять пиксельные XY за XYZ.
+                observations = tracked_observations(hands, app.mode, depth, calibration)
                 hand = observations.get('Right')
                 depth_gauge(frame,positions,depth,None if hand is None else hand[2][8])
-            cv2.imshow('Camera Feed',frame)
-            key = cv2.waitKey(1) & 0xFF
-            if key == ord('q'):
-                break
-            if key in (ord('z'),26):
-                app.submit(AppCommand(CommandKind.UNDO))
+            # [3D-EXT: FIL-01, UI-01, RG-07] Раньше были только q/z. Добавлена
+            # видимая панель режимов/фильтров и диагностики, мышь/hover и клавиши.
+            # Итоговое зеркало остаётся единственным; текст рисуется после него.
+            controls.draw(frame, app.get_ui_state())
+            processed += 1
+            if display:
+                cv2.imshow('Camera Feed',frame)
+                controls.key(cv2.waitKey(1) & 0xFF, app.get_ui_state())
+                if cv2.getWindowProperty('Camera Feed', cv2.WND_PROP_VISIBLE) < 1: break
+            if frame_limit is not None and processed >= frame_limit: break
     finally:
         app.finish()
         if cap is not None:
@@ -135,8 +180,19 @@ def main_loop(rgbd_source=None):
             rgbd_source.release()
         if tracker is not None:
             tracker.close()
-        cv2.destroyAllWindows()
+        # [3D-EXT: RG-07] В обычном запуске закрываем окна как раньше; проверка
+        # без интерфейса не требует работающего графического окружения.
+        if display: cv2.destroyAllWindows()
+    return {'frames': processed, 'elapsed_s': time.monotonic()-started, 'mode': app.mode}
 
 
 if __name__ == '__main__':
-    main_loop()
+    # [3D-EXT: OM-01, OM-03, RG-07] Прежде запуск всегда открывал webcam 0.
+    # CLI создаёт Astra-адаптер и выбирает 3D; auto сохраняет webcam при отсутствии
+    # SDK, а явный запрос Astra выводит причину ошибки вместо молчаливого 2D.
+    options = parse_options()
+    try:
+        source, mode = open_source(options)
+        print(main_loop(source, mode, options.frames, not options.headless))
+    except (RuntimeError, OSError, ValueError) as error:
+        raise SystemExit(f'Camera/application error: {error}')

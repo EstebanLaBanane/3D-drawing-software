@@ -1,5 +1,104 @@
 # Implementation notes
 
+## 2026-12-14: Orbbec Astra launch and usable controls
+
+This section supersedes the earlier statements that the physical camera adapter,
+mode/filter controls and visible 3D eraser are pending. The user identified the
+camera as **Orbbec Astra**, replacing the older specification's Gemini assumption.
+The existing hand_robustness integration and its gesture thresholds are retained.
+
+### Existing-file changes and compatibility
+
+| File / function | Previous behavior → change and reason | IDs / verification |
+| --- | --- | --- |
+| detector.py / imports, main_loop, __main__ | Webcam-only CLI and inaccessible command queue → optional SDK source selected by CLI; same main loop, additive initial mode and bounded/headless checks. Webcam injection/API defaults retained. | OM-01/03/05, RG-07; real Astra + webcam headless PASS; synthetic mode-switch test PASS |
+| detector.py / frame update | No working UI → command-only display panel, mouse/dwell/keys; consume commands before edits to prevent old-mode coordinates reaching new store. Existing rectangles/callbacks and one mirror retained. | UI-01, FIL-01/02, RG-05/06; synthetic command/dwell/mode tests PASS; interactive GUI NOT RUN |
+| detector.py / 3D erase hook | 3D erase unavailable → read-only visible ID selection using current depth, then coordinator deletion; skip command/commit frames and invalid fingertip depth. | AH-04, SV-05, RG-06; selection/occlusion/grouped Undo PASS |
+| coordinator.py / erase_visible, step | Erase branch only diagnosed missing implementation → additive core deletion method; no deletion without supplied visible IDs; existing stores/history unchanged. | AH-04, UI-01; synthetic PASS |
+| README.md | Webcam-only launch guide → Astra setup, controls, fallback, headless check and pairing limitations. | ARC-01; reviewed |
+| .gitignore | No machine configuration exclusion → ignore camera.local.json so local SDK paths stay local. | ARC-01; reviewed |
+| IMPLEMENTATION_NOTES.md | Earlier incomplete status → current change/evidence/limitations record. | ARC-01 |
+
+New files: integration/astra_openni.py (ctypes bindings and capture),
+integration/uvc_color.py (continuously drained UVC RGB), integration/launch.py
+(CLI/source construction), presentation/ui/controls.py (read-only state and
+commands), application/visible_selection.py (brush selection), all under extensions;
+tests/test_astra_launch.py, camera.example.json, start_3d.cmd.
+No added pip dependency, model changes, second application loop, framework change,
+store rewrite, or changes to Hand.py / Interactible.py / recognizer.py.
+
+### Camera evidence and limits
+
+- Windows reports depth USB VID_2BC5/PID_060F and UVC RGB VID_2BC5/PID_050F.
+- OpenNI2 x64 runtime found in the Lab2 OpenNI SDK; camera.local.json on this PC
+  points to its sdk/libs directory. Use the example config or --openni elsewhere.
+- Bindings use the **installed** OniCAPI.h, OniCTypes.h, OniCEnums.h,
+  OniCProperties.h and OniVersion.h. API version 2003; sensor depth=3/color=2;
+  factory OBCameraParams property 14, size 120 bytes.
+- Depth-to-color registration enabled successfully. This device exposes depth
+  through OpenNI2 and RGB through UVC. The installed AstraProD2C.cpp example uses
+  that same hardware registration + separate UVC scheme.
+- RGB intrinsics read from device at 640x480: fx=fy=546.1758423,
+  cx=327.1224976, cy=238.1629791. Both images use the same RGB undistortion maps;
+  nearest-neighbor sampling for depth preserves invalid samples.
+- Observed real frame: RGB (480,640,3), depth (480,640) float32 mm,
+  valid-depth fraction 0.6713, range 458..4247 mm. These are scene observations,
+  not guaranteed sensor accuracy/range.
+- Native OpenNI RGB-D pairing requires timestamps within 16667 microseconds.
+  Separate UVC pairing requires fresh frames and host receipt skew <=50 ms.
+  UVC exposure synchronization and dynamic registration accuracy **NOT VERIFIED**;
+  host timestamps cannot establish either. Physical alignment must still be checked
+  with asymmetric targets and moving hands. No relative MediaPipe Z used as mm.
+- Selected streams are 640x480@30, so the requested >=60 FPS capture target is
+  **NOT MET**. No firmware upgrades or device configuration files were modified.
+
+References: [Orbbec OpenNI SDK](https://github.com/orbbec/OpenNI_SDK),
+[OpenCV Astra/OpenNI guide](https://opencv.org/working-with-orbbec-astra-3d-cameras-using-opencv/).
+
+### Verification actually run
+
+- `python -m unittest discover -s tests -v`: **PASS**, 22 tests. Initial sandbox
+  run hit Windows permission errors cleaning two temporary directories; rerun
+  outside sandbox passed. Added buffer stride/ownership/units/BGR, missing SDK,
+  explicit failure/auto fallback, dwell re-arm, actual-loop independent modes,
+  camera release, visible eraser and full 3-axis wheel rotation/Undo checks.
+- Both hand_robustness synthetic scripts: **PASS**. Filter noise check 1.99px
+  raw → 0.70px filtered; synthetic moving mean tracking error 7.1px; these are
+  tracking diagnostics, not physical angular jitter or end-to-end latency.
+- Real `--camera astra --headless --frames 12`: **PASS**, 3D, 12 frames, 2.360s.
+- Real `--camera astra --headless --frames 120`: **PASS**, 3D, 120 frames, 9.392s.
+- Real `--camera webcam --headless --frames 12`: **PASS**, 2D, 12 frames, 5.452s.
+  These elapsed times include initialization and omit display; no 10k-point load
+  or hands-on acceptance sequence was supplied. They are smoke checks, not the
+  specified warmed-up 30-second FPS/p95 benchmark.
+- Interactive mouse/keyboard/window tests and live draw/rotate/erase sequence:
+  **NOT RUN**. Camera was released after each headless check.
+
+Acceptance status below refers to the available automated evidence only; PASS
+does not claim physical/UI end-to-end verification. NOT RUN includes partial
+coverage when the full condition has not been exercised.
+
+| IDs | Result | Scope / outstanding work |
+| --- | --- | --- |
+| TR-01, TR-02, TR-03, TR-04, TR-06, TR-07, TR-10 | PASS | Synthetic activation/rotation/translation/commit/loss/rigid matrix checks; live gestures pending |
+| TR-05, TR-08, TR-09 | NOT RUN | Full separation/reactivation scenarios and physical stationary angular jitter pending |
+| SV-04, SV-05, SV-06, SV-10 | PASS | Synthetic overlap, real occlusion, visibility and nonpositive Z |
+| SV-01, SV-02, SV-03, SV-07, SV-08, SV-09 | NOT RUN | Radius/color/gauge/hand-absent acceptance sequences pending |
+| AH-01, AH-02, AH-03, AH-04, AH-05, AH-06 | PASS | Synthetic whole actions and inverse transforms; physical Ctrl+Z pending |
+| OM-01, OM-03, OM-04, OM-05 | PASS | Actual headless webcam/Astra capture; synthetic reconstruction, roll and independent mode stores |
+| OM-02, OM-06 | NOT RUN | Full 2D gesture/render/gauge acceptance pending |
+| RG-02, RG-03, RG-06, RG-07 | PASS | Synthetic tracking, invalid data, command priority, missing SDK and release |
+| RG-01, RG-04, RG-05 | NOT RUN | Some math/mirror tests pass; complete live baseline, repeated transforms and asymmetric UI alignment pending |
+| RG-08, ARC-01 | PASS | Diff reviewed; localized original-file hooks with Russian explanations, new functionality in extension clusters |
+| PAL-01, PAL-03, PAL-04 | NOT RUN | Wheel math/hand loss covered; complete real palm and edge-on discrimination acceptance pending |
+| PAL-02 | PASS | Synthetic rejection of insufficient palm input |
+| FIL-01, FIL-02 | PASS | Idle selection and deferred active selection via shared commands |
+| FIL-03 | NOT RUN | Both filters preserve proper rotations synthetically; physical latency/jitter pending |
+| UI-01, UI-02 | NOT RUN | Dwell/re-arm and command-only contract tested; full interactive/theme checks pending |
+
+Launch: `start_3d.cmd` or `python detector.py --camera astra` for Astra/3D;
+`python detector.py --camera webcam` for webcam/2D. The local SDK path is configured.
+
 ## Current update: hand_robustness integration
 
 The user explicitly authorized changes throughout the codebase to integrate the

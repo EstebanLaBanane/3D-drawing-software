@@ -27,7 +27,12 @@ class Coordinator:
     def arrays(self):
         if self.session: return self.session.ids,self.session.preview.copy(),self.session.colors.copy()
         return self.store.arrays()
-    def sizes(self,ids): return self.store.sizes_for(ids)
+    # [3D-EXT: AH-04, SV-05] Раньше 3D-ластик был отключён: координатор не знал
+    # видимость точек. Выборка поступает из отдельного алгоритма по текущей глубине;
+    # удаление остаётся здесь и группируется как один непрерывный жест для Undo.
+    def erase_visible(self, ids):
+        if self.mode == '3D' and self.session is None and not self.suppressed and not self.quit:
+            self.store.delete(ids)
     def commands(self):
         commands=list(self.queue); self.queue.clear(); skip=False
         priority={CommandKind.QUIT:0,CommandKind.SET_MODE:1,CommandKind.UNDO:2}
@@ -90,7 +95,10 @@ class Coordinator:
             if np.isfinite(p).all():
                 if labels['Right']=='Pointing': self.store.add(p,self.color,self.brush_size)
                 elif self.mode == '3D':
-                    self.diagnostic='3D gesture eraser requires visible-point selection; use DELETE_POINTS IDs'
+                    # [3D-EXT: AH-04] Раньше здесь постоянно показывали заглушку.
+                    # Теперь видимые ID удаляются через erase_visible после шага;
+                    # без данных видимости этот путь безопасно не удаляет ничего.
+                    pass
                 else:
                     ids,positions,_=self.store.arrays()
                     radius=20 if self.mode=='2D' else 25
