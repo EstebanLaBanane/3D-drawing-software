@@ -64,3 +64,12 @@ Tests:
     python hand_robustness/test_tracking.py
 
 See [implementation notes](IMPLEMENTATION_NOTES.md) for RGB-D integration and limits.
+
+
+## Contributions
+
+- **Marvin (@marvintzr)**: hand tracking robustness (`hand_robustness/`)
+  - Smooths the hand landmarks to reduce shaking
+  - Makes gesture detection more stable, so it flickers less between gestures
+  - Keeps tracking through brief dropouts and stops left/right hands swapping
+  - Smooths the drawn strokes

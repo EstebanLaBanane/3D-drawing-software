@@ -1,9 +1,11 @@
 ﻿import cv2
 import numpy as np
 from hand_robustness.strokes import chaikin
+from extensions.contracts import DEFAULT_BRUSH_SIZE
 
-def drawing_layer(shape,positions,colors,calibration=None,depth=None,strokes=None):
+def drawing_layer(shape,positions,colors,calibration=None,depth=None,strokes=None,sizes=None):
     h,w=shape[:2]; layer=np.zeros((h,w,4),np.uint8)
+    sizes=np.full(len(positions),DEFAULT_BRUSH_SIZE,float) if sizes is None else np.asarray(sizes,float)
     if positions.shape[1]==2:
         if strokes is not None:
             for indices in strokes:
@@ -14,18 +16,18 @@ def drawing_layer(shape,positions,colors,calibration=None,depth=None,strokes=Non
                 path=chaikin(p)
                 path=np.rint(np.clip(path,-1000000,1000000)).astype(np.int32)
                 if len(path)==1:
-                    cv2.circle(layer,tuple(path[0]),3,color,-1)
+                    cv2.circle(layer,tuple(path[0]),max(1,int(round(sizes[indices[0]]))),color,-1)
                 else:
-                    cv2.polylines(layer,[path],False,color,6,cv2.LINE_AA)
+                    cv2.polylines(layer,[path],False,color,max(1,int(round(2*sizes[indices[0]]))),cv2.LINE_AA)
             return layer
-        for p,c in zip(positions,colors):
+        for p,c,s in zip(positions,colors,sizes):
             if np.isfinite(p).all() and -8<=p[0]<w+8 and -8<=p[1]<h+8:
-                cv2.circle(layer,tuple(np.rint(p).astype(int)),3,tuple(map(int,c))+(255,),3)
+                cv2.circle(layer,tuple(np.rint(p).astype(int)),max(1,int(round(s))),tuple(map(int,c))+(255,),3 if s<=DEFAULT_BRUSH_SIZE else -1)
         return layer
     if calibration is None: return layer
     k=calibration
     valid=np.isfinite(positions).all(axis=1)&(positions[:,2]>0)
-    p=positions[valid]; c=colors[valid]
+    p=positions[valid]; c=colors[valid]; s=sizes[valid]
     if not len(p): return layer
     z=p[:,2]; uv=p[:,:2]/z[:,None]*[k.fx,k.fy]+[k.cx,k.cy]
     radii=np.clip(1800/z,10,400)
