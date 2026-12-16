@@ -162,12 +162,13 @@ def main_loop(rgbd_source=None, initial_mode='2D', frame_limit=None, display=Tru
                     left.id in geometry and np.isfinite(geometry[left.id][8]).all()):
                 erase_ids, erase_positions, _ = app.arrays()
                 app.erase_visible(visible_ids(erase_ids, erase_positions, calibration, scene, left.index_tip,
-                                              sizes=app.sizes(erase_ids)))
+                                              sizes=app.sizes(erase_ids),
+                                              strokes=app.store.stroke_paths(erase_ids)))
             if app.quit:
                 break
             ids, positions, colors = app.arrays()
             sizes = app.sizes(ids)
-            paths = app.store.stroke_paths(ids) if app.mode == '2D' else None
+            paths = app.store.stroke_paths(ids)
             frame = composite(frame,drawing_layer(frame.shape,positions,colors,calibration,scene,paths,sizes))
             # Retained tracks avoid skeleton flicker, but never feed edits/transforms.
             for hand in hands:

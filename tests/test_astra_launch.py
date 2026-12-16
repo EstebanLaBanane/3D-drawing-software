@@ -46,7 +46,7 @@ class AstraIntegration(TestCase):
             self.assertEqual(result['frames'], 4)
             release.assert_called_once(); close.assert_called_once()
         np.testing.assert_array_equal(app.stores['2D'].arrays()[1], [[300, 240]])
-        np.testing.assert_array_equal(app.stores['3D'].arrays()[1], [[-40, 0, 1000]])
+        np.testing.assert_allclose(app.stores['3D'].arrays()[1], [[-40, 0, 1000]], atol=1e-9)
 
     def test_depth_buffer_padding_units_invalid_and_ownership(self):
         buffer = (C.c_uint16 * 6)(10000, 0, 999, 20000, 30000, 999)

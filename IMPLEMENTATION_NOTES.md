@@ -39,6 +39,14 @@ All remaining Russian code comments were translated into English at the user's r
 (AST comparison: executable code unchanged). Outdated statements were corrected.
 The specification documents now require English comments instead of Russian ones.
 
+3D strokes are now displayed as curves instead of separate disks. New file
+extensions/stroke_geometry.py computes a centripetal Catmull-Rom spline per stroke, in mm,
+then projects it with interpolated depth for occlusion. Points closer than 4 px on screen
+are merged for display only. Storage, Undo and transforms are unchanged. The 3D eraser uses
+the same drawing, so it also works between two points; it removes the stored points nearest
+to the touched part, then the curve stops at the neighbouring points. 2D is unchanged
+(already a smoothed curve). Tests: tests/test_stroke_splines.py.
+
 ## 2026-12-14: Orbbec Astra launch and usable controls
 
 This section supersedes the earlier statements that the physical camera adapter,

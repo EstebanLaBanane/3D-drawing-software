@@ -1,7 +1,8 @@
 ﻿import cv2
 import numpy as np
 from hand_robustness.strokes import chaikin
-from extensions.contracts import DEFAULT_BRUSH_SIZE,disk_radii
+from extensions.contracts import DEFAULT_BRUSH_SIZE
+from extensions.stroke_geometry import rasterize
 
 def drawing_layer(shape,positions,colors,calibration=None,depth=None,strokes=None,sizes=None):
     h,w=shape[:2]; layer=np.zeros((h,w,4),np.uint8)
@@ -25,24 +26,10 @@ def drawing_layer(shape,positions,colors,calibration=None,depth=None,strokes=Non
                 cv2.circle(layer,tuple(np.rint(p).astype(int)),max(1,int(round(s))),tuple(map(int,c))+(255,),3 if s<=DEFAULT_BRUSH_SIZE else -1)
         return layer
     if calibration is None: return layer
-    k=calibration
-    valid=np.isfinite(positions).all(axis=1)&(positions[:,2]>0)
-    p=positions[valid]; c=colors[valid]; s=sizes[valid]
-    if not len(p): return layer
-    z=p[:,2]; uv=p[:,:2]/z[:,None]*[k.fx,k.fy]+[k.cx,k.cy]
-    radii=disk_radii(z,s)  # Brush size scales the depth-dependent disk
-    visible=(uv[:,0]+radii>=0)&(uv[:,0]-radii<w)&(uv[:,1]+radii>=0)&(uv[:,1]-radii<h)
-    uv=uv[visible]; z=z[visible]; radii=radii[visible]; c=c[visible]
-    # Paint far to near, so the nearest disk wins; equal depths keep the first point.
-    # OpenCV fills large brushes far faster than per-pixel index arrays.
-    zbuffer=np.full((h,w),np.inf,np.float32); owner=np.full((h,w),-1,np.int32)
-    centers=np.rint(uv*16).astype(int); r16=np.rint(radii*16).astype(int)  # 1/16 px precision
-    for i in np.lexsort((-np.arange(len(z)),-z)):
-        center=(int(centers[i,0]),int(centers[i,1])); r=int(r16[i])
-        cv2.circle(zbuffer,center,r,float(z[i]),-1,cv2.LINE_8,4)
-        cv2.circle(owner,center,r,int(i),-1,cv2.LINE_8,4)
+    # 3D strokes are splines through the stored points (see stroke_geometry.py).
+    zbuffer,owner,_=rasterize(positions,calibration,(h,w),sizes,strokes)
     chosen=owner>=0
-    layer[chosen,:3]=c[owner[chosen]]; layer[chosen,3]=255
+    layer[chosen,:3]=colors[owner[chosen]]; layer[chosen,3]=255
     if depth is not None:
         hidden=np.isfinite(depth)&(depth>0)&(depth+10<zbuffer)
         layer[hidden]=0

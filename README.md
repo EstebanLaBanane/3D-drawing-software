@@ -75,7 +75,8 @@ identity matching and handedness voting. Only fresh measurements edit geometry.
 Brief dropouts retain the skeleton and unfinished stroke; loss ends transforms.
 
 Pinch or fist lifts the pen.
-2D strokes use a 3 px minimum step and display-only Chaikin smoothing.
+2D strokes use a 3 px minimum step and display-only Chaikin smoothing. 3D strokes are
+displayed as Catmull-Rom splines through the stored points, which are not modified.
 `z` undoes a whole action, `q` exits. Extension UI uses the shared command contract.
 
 Tests:
