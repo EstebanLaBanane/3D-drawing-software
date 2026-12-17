@@ -8,12 +8,12 @@ import numpy as np
 
 sys.path.insert(0, str(Path(__file__).resolve().parents[1]))
 
-from detector import tracked_observations
-from extensions.application.hand_depth import HandDepth
-from extensions.contracts import Calibration
-from extensions.presentation.spatial_renderer import drawing_layer
-from hand_robustness.gestures import Gesture
-from hand_robustness.synth import make_hand, rot
+from gesture_drawing.app import tracked_observations
+from gesture_drawing.application.tracking.hand_depth import HandDepth
+from gesture_drawing.contracts import Calibration
+from gesture_drawing.presentation.spatial_renderer import drawing_layer
+from gesture_drawing.application.tracking.gestures import Gesture
+from synthetic_hands import make_hand, rot
 
 K = Calibration(546., 546., 320., 240.)
 SHAPE = (480, 640)
@@ -22,7 +22,8 @@ SHAPE = (480, 640)
 def hand_at(z, size=1., ext=('index',), seed=None, hand_id=0, held=False):
     """A hand at z mm. `size` is the real hand size relative to MediaPipe's model."""
     world = make_hand(set(ext))*.09
-    if seed is not None: world = rot(world, seed)
+    if seed is not None:
+        world = rot(world, seed)
     world = world-world.mean(axis=0)
     xyz = world*1000*size+[0, 0, z]
     px = np.column_stack((xyz[:, 0]*K.fx/xyz[:, 2]+K.cx, xyz[:, 1]*K.fy/xyz[:, 2]+K.cy, xyz[:, 2]))
@@ -89,27 +90,32 @@ class HandDepthTest(unittest.TestCase):
         self.assertTrue(np.isnan(blind).all())  # The sensor frame itself is not modified
 
     def test_measured_pixels_are_never_replaced(self):
-        tracker = HandDepth(); hand, xyz = hand_at(700)
+        tracker = HandDepth()
+        hand, xyz = hand_at(700)
         depth = sensor(hand, xyz)
         tracker.update([hand], depth, K, 0)
         np.testing.assert_array_equal(tracker.fill([hand], depth), depth)
 
     def test_without_hand_model_uses_sensor_only(self):
-        hand, xyz = hand_at(700); hand.world = None
+        hand, xyz = hand_at(700)
+        hand.world = None
         got = HandDepth().update([hand], sensor(hand, xyz), K, 0)[0]
         self.assertLess(abs(got[8, 2]-xyz[8, 2]), 30)
         got = HandDepth().update([hand], np.full(SHAPE, np.nan, np.float32), K, 0)[0]
         self.assertTrue(np.isnan(got).all())
 
     def test_held_hand_keeps_its_mask_but_gives_no_geometry(self):
-        tracker = HandDepth(); blind = np.full(SHAPE, np.nan, np.float32)
-        hand, _ = hand_at(400); tracker.update([hand], blind, K, 0)
+        tracker = HandDepth()
+        blind = np.full(SHAPE, np.nan, np.float32)
+        hand, _ = hand_at(400)
+        tracker.update([hand], blind, K, 0)
         hand.held = True
         self.assertEqual(tracker.update([hand], blind, K, .03), {})
         self.assertTrue(np.isfinite(tracker.fill([hand], blind)).any())
 
     def test_observations_use_the_shared_geometry(self):
-        hand, _ = hand_at(400); blind = np.full(SHAPE, np.nan, np.float32)
+        hand, _ = hand_at(400)
+        blind = np.full(SHAPE, np.nan, np.float32)
         geometry = HandDepth().update([hand], blind, K, 0)
         seen = tracked_observations([hand], '3D', blind, K, geometry)
         np.testing.assert_array_equal(seen['Right'][2], geometry[0])

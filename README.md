@@ -1,12 +1,11 @@
 # Gesture-controlled drawing
 
 Run `python detector.py` after `python -m pip install -r requirements.txt`.
-The model is loaded from `hand_landmarker.task` beside the entry point.
+The MediaPipe model is loaded from `models/hand_landmarker.task` (downloaded there if missing).
 
 ## Orbbec Astra (Windows, OpenNI2)
 
 On this PC `camera.local.json` points to the installed OpenNI2 x64 runtime.
-Start **`start_3d.cmd`**, or run:
 
 ```powershell
 python detector.py --camera astra
@@ -69,28 +68,56 @@ On Astra with separate UVC RGB, pairing is bounded to 50 ms by host receipt time
 this does **not** establish exposure synchronization or motion alignment accuracy.
 The 60 FPS target is not achievable from the selected 30 Hz capture mode.
 
-The main application uses `hand_robustness`: One Euro landmark smoothing,
+Hand tracking (`gesture_drawing/application/tracking/`): One Euro landmark smoothing,
 angle-based gestures with hysteresis and four-frame confirmation, wrist-based
 identity matching and handedness voting. Only fresh measurements edit geometry.
 Brief dropouts retain the skeleton and unfinished stroke; loss ends transforms.
+Details: [docs/HAND_TRACKING.md](docs/HAND_TRACKING.md).
 
 Pinch or fist lifts the pen.
 2D strokes use a 3 px minimum step and display-only Chaikin smoothing. 3D strokes are
 displayed as Catmull-Rom splines through the stored points, which are not modified.
 `z` undoes a whole action, `q` exits. Extension UI uses the shared command contract.
 
-Tests:
+## Project layout
 
-    python -m unittest discover -s tests -v
-    python hand_robustness/test_synthetic.py
-    python hand_robustness/test_tracking.py
+```
+detector.py                      entry point (calls gesture_drawing.app.main)
+start_3d.cmd                     Windows shortcut: python detector.py --camera astra
+gesture_drawing/
+  app.py                         per-frame loop: capture, tracking, coordinator, display
+  contracts.py                   AppCommand / UiState / Calibration shared by all layers
+  integration/                   cameras: Astra OpenNI2, UVC color, RGB-D adapter, launch options
+  application/
+    coordinator.py               owns every edit: drawing, erasing, commands, transforms
+    tracking/                    MediaPipe tracker, gestures, One Euro filter, hand depth
+    transform/                   two-palm pose, rigid transform session, pose filters
+  data/drawing_store.py          points, strokes and undo history
+  presentation/                  renderer, stroke splines, visible-point selection
+    ui/                          on-screen buttons (menu.py) and keyboard (controls.py)
+models/hand_landmarker.task      MediaPipe model
+tests/                           unittest suite (synthetic hands, no camera needed)
+tools/                           webcam tracking demo, render benchmark
+docs/                            implementation notes, hand tracking, design specifications
+```
 
-See [implementation notes](IMPLEMENTATION_NOTES.md) for RGB-D integration and limits.
+## Tests and tools
+
+```powershell
+python -m unittest discover -s tests -v
+python tools/hand_tracking_demo.py      # webcam: [f] smoothing on/off, [s] raw skeleton
+python tools/benchmark_render.py        # synthetic render timing
+```
+
+Code style: 4 spaces, double quotes, 110 columns, English comments. `pyproject.toml`
+configures black and ruff (`pip install -r requirements-dev.txt`, then `black .` and `ruff check .`).
+
+See [implementation notes](docs/IMPLEMENTATION_NOTES.md) for RGB-D integration and limits.
 
 
 ## Contributions
 
-- **Marvin (@marvintzr)**: hand tracking robustness (`hand_robustness/`)
+- **Marvin (@marvintzr)**: hand tracking robustness (now `gesture_drawing/application/tracking/`)
   - Smooths the hand landmarks to reduce shaking
   - Makes gesture detection more stable, so it flickers less between gestures
   - Keeps tracking through brief dropouts and stops left/right hands swapping

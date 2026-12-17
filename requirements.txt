@@ -1,4 +1,4 @@
-﻿numpy
+numpy
 opencv-python
 mediapipe
 scipy

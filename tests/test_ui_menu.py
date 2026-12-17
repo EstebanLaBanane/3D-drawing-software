@@ -8,10 +8,9 @@ import numpy as np
 
 sys.path.insert(0, str(Path(__file__).resolve().parents[1]))
 
-from Hand import Finger
-from extensions.application.coordinator import Coordinator
-from extensions.contracts import CommandKind
-from extensions.presentation.ui import menu as menu_module
+from gesture_drawing.application.coordinator import Coordinator
+from gesture_drawing.contracts import CommandKind
+from gesture_drawing.presentation.ui import menu as menu_module
 
 
 class MenuTest(unittest.TestCase):
@@ -25,39 +24,39 @@ class MenuTest(unittest.TestCase):
         self.app = Coordinator()
         self.menu = menu_module.build_menu(self.app)
         self.frame = np.zeros((self.H, self.W, 3), np.uint8)
-        self.menu.draw_interactibles(self.frame)
+        self.menu.draw(self.frame)
 
     def button(self, name):
-        return next(b for b in self.menu.interactibles if b.name == name)
+        return next(b for b in self.menu.buttons if b.name == name)
 
     def finger_on(self, name):
         b = self.button(name)
         x, y = (b.min_x + b.max_x) / 2, (b.min_y + b.max_y) / 2
-        return Finger('index', [], SimpleNamespace(x=x / self.W, y=y / self.H))
+        return (x, y)
 
     def hold(self, name, seconds, step=0.05):
         finger = self.finger_on(name)
         for _ in range(int(round(seconds / step)) + 1):
-            self.menu.check_interactions(finger, self.frame)
+            self.menu.update(finger, self.frame)
             self.clock[0] += step
 
     def move_away(self, seconds=1.0):
-        self.menu.check_interactions(None, self.frame)
+        self.menu.update(None, self.frame)
         self.clock[0] += seconds
-        self.menu.check_interactions(None, self.frame)
+        self.menu.update(None, self.frame)
 
     def commands(self):
         return [(c.kind, c.payload) for c in self.app.queue]
 
     def test_buttons_fit_the_frame_and_are_mirrored(self):
-        for b in self.menu.interactibles:
+        for b in self.menu.buttons:
             self.assertTrue(0 <= b.min_x < b.max_x <= self.W)
         # Shown left to right as White first, so White is the right-most button before the flip
         self.assertGreater(self.button('White').min_x, self.button('Clear').min_x)
 
     def test_layout_follows_frame_width(self):
-        self.menu.draw_interactibles(np.zeros((400, 1280, 3), np.uint8))
-        self.assertLessEqual(max(b.max_x for b in self.menu.interactibles), 1280)
+        self.menu.draw(np.zeros((400, 1280, 3), np.uint8))
+        self.assertLessEqual(max(b.max_x for b in self.menu.buttons), 1280)
         self.assertGreater(self.button('White').max_x, 1100)
 
     def test_short_touch_does_nothing(self):
@@ -112,7 +111,7 @@ class MenuTest(unittest.TestCase):
         self.app.color = (0, 0, 255)
         self.app.brush_size = 9
         frame = np.zeros((self.H, self.W, 3), np.uint8)
-        self.menu.draw_interactibles(frame)
+        self.menu.draw(frame)
         center = (self.W - 1 - 30, 55 + 20 + 18)
         self.assertEqual(tuple(frame[center[1], center[0]]), (255, 0, 0))  # Blue pen, drawn in BGR
 
@@ -123,9 +122,9 @@ class MenuTest(unittest.TestCase):
     def test_short_tracking_dropout_does_not_cancel_the_hold(self):
         finger = self.finger_on('Green')
         self.hold('Green', 0.4)
-        self.menu.check_interactions(None, self.frame)  # Lost for 0.3 s: inside the grace period
+        self.menu.update(None, self.frame)  # Lost for 0.3 s: inside the grace period
         self.clock[0] += 0.3
-        self.menu.check_interactions(None, self.frame)
+        self.menu.update(None, self.frame)
         self.clock[0] += 0.1
         self.hold('Green', 0.5)
         self.assertEqual(self.commands(), [(CommandKind.SET_COLOR, (0, 200, 0))])
@@ -139,7 +138,7 @@ class MenuTest(unittest.TestCase):
     def test_active_color_is_framed_and_label_is_drawn(self):
         self.app.color = (255, 0, 0)
         frame = np.zeros((self.H, self.W, 3), np.uint8)
-        self.menu.draw_interactibles(frame)
+        self.menu.draw(frame)
         red, white = self.button('Red'), self.button('White')
         edge = frame[int(red.min_y) + 1, int(red.min_x) + 10]
         self.assertEqual(tuple(edge), (0, 255, 255))  # Yellow frame (BGR)

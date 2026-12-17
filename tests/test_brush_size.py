@@ -6,11 +6,11 @@ import numpy as np
 
 sys.path.insert(0, str(Path(__file__).resolve().parents[1]))
 
-from extensions.application.coordinator import Coordinator
-from extensions.application.visible_selection import visible_ids
-from extensions.contracts import (AppCommand, CommandKind, Calibration, DEFAULT_BRUSH_SIZE,
+from gesture_drawing.application.coordinator import Coordinator
+from gesture_drawing.presentation.visible_selection import visible_ids
+from gesture_drawing.contracts import (AppCommand, CommandKind, Calibration, DEFAULT_BRUSH_SIZE,
                                   MAX_BRUSH_SIZE, MIN_BRUSH_SIZE)
-from extensions.presentation.spatial_renderer import drawing_layer
+from gesture_drawing.presentation.spatial_renderer import drawing_layer
 
 
 def painted(layer):
