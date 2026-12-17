@@ -3,9 +3,22 @@ import argparse
 import json
 from pathlib import Path
 
+from ..paths import BUNDLED_OPENNI, CAMERA_CONFIG
 from .rgbd_adapter import AlignedRgbdSource
 
-DEFAULT_CONFIG = Path(__file__).resolve().parents[2] / "camera.local.json"
+DEFAULT_CONFIG = CAMERA_CONFIG
+
+
+def openni_directory(option, config, config_path):
+    """OpenNI2 folder: --openni, else the config (relative to the config file), else the bundled copy."""
+    if option:
+        return option
+    configured = config.get("openni")
+    if configured:
+        return str((Path(config_path).parent / Path(configured).expanduser()).resolve())
+    if (BUNDLED_OPENNI / "OpenNI2.dll").is_file():
+        return str(BUNDLED_OPENNI)
+    return None  # load_sdk then tries the OPENNI2_REDIST environment variables
 
 
 def parse_options(argv=None):
@@ -40,7 +53,7 @@ def open_source(args):
         color_index = args.color_index if args.color_index is not None else config.get("color_index", 0)
         try:
             provider = AstraOpenNIProvider(
-                args.openni or config.get("openni"),
+                openni_directory(args.openni, config, args.config),
                 uri=args.uri,
                 color_index=color_index,
                 mirrored=config.get("mirrored", True),

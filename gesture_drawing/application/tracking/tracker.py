@@ -14,15 +14,14 @@ Coordinates in HandState.landmarks are PIXELS (x, y) with z scaled like x.
 """
 from collections import Counter, deque
 from dataclasses import dataclass, field
-from pathlib import Path
 import time
 
 import numpy as np
 
+from ...paths import MODEL_PATH
 from .gestures import Debouncer, Gesture, GestureClassifier
 from .one_euro import OneEuroFilter
 
-MODEL_PATH = Path(__file__).resolve().parents[3] / "models" / "hand_landmarker.task"
 MODEL_URL = ("https://storage.googleapis.com/mediapipe-models/hand_landmarker/"
              "hand_landmarker/float16/1/hand_landmarker.task")
 

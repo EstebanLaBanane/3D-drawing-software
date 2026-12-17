@@ -1,5 +1,27 @@
 # Implementation notes
 
+## 2026-12-17: Windows executable
+
+Containers were rejected: on Windows Docker runs in a WSL2 VM, where USB cameras need usbipd
+and a UVC-enabled kernel, and the OpenCV window needs WSLg/X. PyInstaller (`--onedir`) is used.
+
+- `gesture_drawing/paths.py` (new): `RESOURCE_DIR` is `sys._MEIPASS` in the build, the repository
+  otherwise; `APP_DIR` is the executable's folder. `MODEL_PATH`, `CAMERA_CONFIG`, `BUNDLED_OPENNI`.
+  `tracker.py` and `launch.py` use it instead of `Path(__file__).parents[n]`, which breaks once packaged.
+- `launch.openni_directory()`: `--openni`, else `openni` from the config resolved relative to the
+  config file, else `openni/` beside the executable, else the OPENNI2_REDIST variables.
+- `app.main()`: in the executable, an error waits for Enter so a double-clicked console stays readable.
+- `tools/build_exe.py`: runs PyInstaller (`--collect-all mediapipe`, model as data), copies the
+  OpenNI2 runtime and writes `camera.local.json` (color index only), README.txt and the zip.
+  It puts conda's `Library/bin` on PATH: otherwise `ffi.dll` is missing and the .exe fails at
+  startup with "DLL load failed while importing _ctypes" (observed with the miniconda-based venv).
+- `tests/test_packaging.py`: source and simulated frozen layouts, OpenNI folder precedence.
+
+Verification: 83 tests OK. Executable, started from another folder: `--help`; `--camera astra
+--headless --frames 20` in 3D with the bundled OpenNI2; `--camera webcam` in 2D; the zip
+unpacked to another folder also runs in 3D. Not verified: a PC without Python or with another
+Windows version, and the Astra driver installation on another PC.
+
 ## 2026-12-17: code cleanup and single package layout
 
 Goal: one uniform organisation and style. Behaviour is unchanged; the 78 tests pass.
@@ -36,8 +58,8 @@ instead of magic numbers, English comments, 110 columns (`pyproject.toml` for bl
 formatting was done by hand and has not been checked by these tools.
 
 Verification: `python -m unittest discover -s tests` (78 tests OK), `tools/benchmark_render.py`
-runs, headless webcam run of the full loop (15 frames OK). Headless Astra run NOT RUN: no device
-connected during the check.
+runs, headless webcam run of the full loop (15 frames OK). Headless Astra run (20 frames, 3D):
+OK once the camera was reconnected.
 
 ## 2026-12-16: close-range hand depth
 

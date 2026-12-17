@@ -1,23 +1,25 @@
+"""Astra launch options, OpenNI frame decoding, RGB-D pairing and 3D editing."""
 import ctypes as C
 import tempfile
 from pathlib import Path
+from types import SimpleNamespace
 from unittest import TestCase
 from unittest.mock import patch
-import numpy as np
-import cv2
 
-from gesture_drawing.integration.astra_openni import Frame, VideoMode, decode_frame, load_sdk
-from gesture_drawing.integration.rgbd_adapter import AlignedRgbdSource
-from gesture_drawing.integration.launch import parse_options, open_source
+import cv2
+import numpy as np
+from scipy.spatial.transform import Rotation
+
 from gesture_drawing import app as app_module
 from gesture_drawing.application.coordinator import Coordinator
-from gesture_drawing.presentation.visible_selection import visible_ids
-from gesture_drawing.application.transform.pose import wheel_pose
 from gesture_drawing.application.transform.engine import TransformSession
+from gesture_drawing.application.transform.pose import wheel_pose
+from gesture_drawing.contracts import AppCommand, Calibration, CommandKind
+from gesture_drawing.integration.astra_openni import Frame, VideoMode, decode_frame, load_sdk
+from gesture_drawing.integration.launch import open_source, parse_options
+from gesture_drawing.integration.rgbd_adapter import AlignedRgbdSource
 from gesture_drawing.presentation.ui.controls import Controls
-from gesture_drawing.contracts import Calibration, AppCommand, CommandKind
-from scipy.spatial.transform import Rotation
-from types import SimpleNamespace
+from gesture_drawing.presentation.visible_selection import visible_ids
 from gesture_drawing.application.tracking.gestures import Gesture
 
 

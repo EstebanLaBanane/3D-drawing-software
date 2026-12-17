@@ -12,10 +12,11 @@ import numpy as np
 from gesture_drawing.application.coordinator import Coordinator
 from gesture_drawing.application.tracking.gestures import Gesture
 from gesture_drawing.application.tracking.hand_depth import HandDepth
-from gesture_drawing.application.tracking.tracker import MODEL_PATH, HandTracker
+from gesture_drawing.application.tracking.tracker import HandTracker
 from gesture_drawing.contracts import AppCommand, CommandKind
 from gesture_drawing.integration.launch import open_source, parse_options
 from gesture_drawing.integration.rgbd_adapter import reconstruct
+from gesture_drawing.paths import FROZEN, MODEL_PATH
 from gesture_drawing.presentation.spatial_renderer import composite, depth_gauge, drawing_layer
 from gesture_drawing.presentation.ui.controls import Controls
 from gesture_drawing.presentation.ui.menu import build_menu
@@ -230,4 +231,8 @@ def main(argv=None):
         source, mode = open_source(options)
         print(main_loop(source, mode, options.frames, not options.headless))
     except (RuntimeError, OSError, ValueError) as error:
-        raise SystemExit(f"Camera/application error: {error}")
+        message = f"Camera/application error: {error}"
+        if FROZEN:  # Double-clicked executable: keep the console open so the error can be read
+            print(message)
+            input("Press Enter to close.")
+        raise SystemExit(message)

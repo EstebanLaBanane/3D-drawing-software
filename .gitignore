@@ -3,3 +3,6 @@ __pycache__
 # Machine-local SDK location; never require teammates to use this PC's paths.
 camera.local.json
 .venv
+# Executable build output (tools/build_exe.py)
+build/
+dist/

@@ -79,6 +79,20 @@ Pinch or fist lifts the pen.
 displayed as Catmull-Rom splines through the stored points, which are not modified.
 `z` undoes a whole action, `q` exits. Extension UI uses the shared command contract.
 
+## Windows executable
+
+```powershell
+pip install -r requirements-dev.txt
+python tools/build_exe.py            # optional: --openni "C:/path/to/OpenNI2/libs"
+```
+
+This produces `dist/GestureDrawing/` and `dist/GestureDrawing.zip` (~165 MB). Unzip it
+anywhere and start `GestureDrawing.exe`: no Python is needed. The build bundles the model,
+the OpenNI2 runtime (from `--openni` or `camera.local.json`) and a `camera.local.json` with
+this PC's Astra `color_index`. The **Orbbec Astra USB driver must still be installed** on
+the target PC; without it the executable uses the webcam in 2D. Docker is not used: a
+container on Windows cannot easily reach USB cameras or open the OpenCV window.
+
 ## Project layout
 
 ```
@@ -87,6 +101,7 @@ start_3d.cmd                     Windows shortcut: python detector.py --camera a
 gesture_drawing/
   app.py                         per-frame loop: capture, tracking, coordinator, display
   contracts.py                   AppCommand / UiState / Calibration shared by all layers
+  paths.py                       file locations, from source and in the executable
   integration/                   cameras: Astra OpenNI2, UVC color, RGB-D adapter, launch options
   application/
     coordinator.py               owns every edit: drawing, erasing, commands, transforms
@@ -97,7 +112,7 @@ gesture_drawing/
     ui/                          on-screen buttons (menu.py) and keyboard (controls.py)
 models/hand_landmarker.task      MediaPipe model
 tests/                           unittest suite (synthetic hands, no camera needed)
-tools/                           webcam tracking demo, render benchmark
+tools/                           webcam tracking demo, render benchmark, executable build
 docs/                            implementation notes, hand tracking, design specifications
 ```
 
